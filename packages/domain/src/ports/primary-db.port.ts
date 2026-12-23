@@ -46,9 +46,16 @@ export interface UserPrintMonthlyConsolidationDelta {
   readonly bwPages: number;
 }
 
+export interface EmissionFactorUpsertResult {
+  readonly upserted: number;
+  readonly skippedFinal: number;
+}
+
 export interface PrimaryDbPort {
   ensureIndexes(): Promise<void>;
   seedEmissionFactors(factors: readonly EmissionFactor[]): Promise<void>;
+  upsertEmissionFactors(factors: readonly EmissionFactor[]): Promise<EmissionFactorUpsertResult>;
+  finalizeEmissionFactorsForMonth(month: string): Promise<number>;
   applyDeviceMonthlyDelta(delta: DeviceMonthlyConsolidationDelta): Promise<void>;
   applyTenantDailyDelta(delta: TenantDailyConsolidationDelta): Promise<void>;
   applyPrinterMonthlyDelta(delta: PrinterMonthlyConsolidationDelta): Promise<void>;

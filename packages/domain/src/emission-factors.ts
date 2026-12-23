@@ -47,6 +47,11 @@ export function formatUtcMonth(date: Date): string {
   return date.toISOString().slice(0, 7);
 }
 
+export function formatPreviousUtcMonth(date: Date): string {
+  const prev = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 1, 1));
+  return formatUtcMonth(prev);
+}
+
 export function buildStaticEmissionFactorSeed(month: string): EmissionFactor[] {
   return STATIC_EMISSION_FACTORS.map((entry) => ({
     countryCode: entry.countryCode,

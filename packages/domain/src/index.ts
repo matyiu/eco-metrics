@@ -49,9 +49,12 @@ export type {
 
 export type { HotStoreFlushPort } from './ports/hot-store-flush.port.js';
 
+export type { CarbonIntensityPort } from './ports/carbon-intensity.port.js';
+
 export type {
   DeviceMonthlyConsolidationDelta,
   DisplaySpec,
+  EmissionFactorUpsertResult,
   PrimaryDbPort,
   PrinterMonthlyConsolidationDelta,
   TenantDailyConsolidationDelta,
@@ -64,6 +67,7 @@ export {
   STATIC_EMISSION_FACTORS,
   STATIC_EMISSION_FACTOR_SOURCE,
   buildStaticEmissionFactorSeed,
+  formatPreviousUtcMonth,
   formatUtcMonth,
   type EmissionFactor,
   type EmissionFactorStatus,
