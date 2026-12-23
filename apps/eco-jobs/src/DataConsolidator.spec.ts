@@ -57,6 +57,12 @@ class InMemoryPrimaryDb implements PrimaryDbPort {
 
   async ensureIndexes(): Promise<void> {}
   async seedEmissionFactors(_factors: readonly EmissionFactor[]): Promise<void> {}
+  async upsertEmissionFactors(_factors: readonly EmissionFactor[]) {
+    return { upserted: 0, skippedFinal: 0 };
+  }
+  async finalizeEmissionFactorsForMonth(_month: string): Promise<number> {
+    return 0;
+  }
 
   async applyDeviceMonthlyDelta(delta: DeviceMonthlyConsolidationDelta): Promise<void> {
     if (this.failOnDeviceId && delta.deviceId === this.failOnDeviceId) {
