@@ -1,6 +1,7 @@
 import type {
   DeviceMonthlyConsolidationDelta,
   EmissionFactor,
+  EmissionFactorUpsertResult,
   PrimaryDbPort,
   PrinterMonthlyConsolidationDelta,
   TenantDailyConsolidationDelta,
@@ -98,6 +99,68 @@ export class MongoPrimaryDb implements PrimaryDbPort {
       })),
       { ordered: false },
     );
+  }
+
+  async upsertEmissionFactors(
+    factors: readonly EmissionFactor[],
+  ): Promise<EmissionFactorUpsertResult> {
+    if (factors.length === 0) {
+      return { upserted: 0, skippedFinal: 0 };
+    }
+
+    const db = await this.connect();
+    const collection = db.collection(COLLECTIONS.emissionFactors);
+    const months = Array.from(new Set(factors.map((factor) => factor.month)));
+
+    const finalDocs = await collection
+      .find(
+        { month: { $in: months }, status: 'final' },
+        { projection: { countryCode: 1, month: 1 } },
+      )
+      .toArray();
+
+    const finalKeys = new Set(
+      finalDocs.map((doc) => `${String(doc['month'])}:${String(doc['countryCode'])}`),
+    );
+
+    const eligibleFactors = factors.filter(
+      (factor) => !finalKeys.has(`${factor.month}:${factor.countryCode}`),
+    );
+    const skippedFinal = factors.length - eligibleFactors.length;
+
+    if (eligibleFactors.length === 0) {
+      return { upserted: 0, skippedFinal };
+    }
+
+    await collection.bulkWrite(
+      eligibleFactors.map((factor) => ({
+        updateOne: {
+          filter: { countryCode: factor.countryCode, month: factor.month },
+          update: {
+            $set: {
+              countryCode: factor.countryCode,
+              month: factor.month,
+              gCo2ePerKwh: factor.gCo2ePerKwh,
+              mgRadioactivePerKwh: factor.mgRadioactivePerKwh,
+              status: factor.status,
+              source: factor.source,
+            },
+          },
+          upsert: true,
+        },
+      })),
+      { ordered: false },
+    );
+
+    return { upserted: eligibleFactors.length, skippedFinal };
+  }
+
+  async finalizeEmissionFactorsForMonth(month: string): Promise<number> {
+    const db = await this.connect();
+    const result = await db
+      .collection(COLLECTIONS.emissionFactors)
+      .updateMany({ month, status: { $ne: 'final' } }, { $set: { status: 'final' } });
+    return result.modifiedCount;
   }
 
   async applyDeviceMonthlyDelta(delta: DeviceMonthlyConsolidationDelta): Promise<void> {

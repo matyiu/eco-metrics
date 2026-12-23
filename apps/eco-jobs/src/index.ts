@@ -1,6 +1,8 @@
-import { buildStaticEmissionFactorSeed, formatUtcMonth } from '@eco-metrics/domain';
 import { DataConsolidator } from './DataConsolidator.js';
 import { DataConsolidatorMetrics } from './DataConsolidatorMetrics.js';
+import { FactorHydrator } from './FactorHydrator.js';
+import { FactorHydratorMetrics } from './FactorHydratorMetrics.js';
+import { createCarbonIntensityProvider } from './carbon/create-carbon-intensity-provider.js';
 import { loadConfig } from './config.js';
 import { MongoPrimaryDb } from './mongo/MongoPrimaryDb.js';
 import { RedisHotStoreFlush } from './redis/RedisHotStoreFlush.js';
@@ -8,7 +10,9 @@ import { RedisHotStoreFlush } from './redis/RedisHotStoreFlush.js';
 async function main(): Promise<void> {
   const config = loadConfig();
   const once = process.argv.includes('--once');
-  const metrics = new DataConsolidatorMetrics();
+  const hydrateOnly = process.argv.includes('--hydrate-only');
+  const consolidatorMetrics = new DataConsolidatorMetrics();
+  const hydratorMetrics = new FactorHydratorMetrics();
 
   const hotStoreFlush = new RedisHotStoreFlush({
     url: config.redisHotStoreUrl,
@@ -19,21 +23,47 @@ async function main(): Promise<void> {
     dbName: config.primaryDbName,
   });
 
+  const carbonProvider = createCarbonIntensityProvider({
+    driver: config.carbonProvider,
+    electricityMapsApiKey: config.electricityMapsApiKey,
+    electricityMapsBaseUrl: config.electricityMapsBaseUrl,
+    timeoutMs: config.factorHydrationTimeoutMs,
+  });
+
+  const factorHydrator = new FactorHydrator(carbonProvider, primaryDb, {
+    metrics: hydratorMetrics,
+  });
   const consolidator = new DataConsolidator(hotStoreFlush, primaryDb, {
     keyPattern: config.consolidatorKeyPattern,
-    metrics,
+    metrics: consolidatorMetrics,
   });
 
   await primaryDb.ensureIndexes();
-  await primaryDb.seedEmissionFactors(buildStaticEmissionFactorSeed(formatUtcMonth(new Date())));
 
-  let timer: NodeJS.Timeout | undefined;
-  let running = false;
+  let consolidatorTimer: NodeJS.Timeout | undefined;
+  let hydratorTimer: NodeJS.Timeout | undefined;
+  let consolidating = false;
+  let hydrating = false;
   let shuttingDown = false;
 
-  const runOnce = async (): Promise<void> => {
-    if (running || shuttingDown) return;
-    running = true;
+  const runHydration = async (): Promise<void> => {
+    if (hydrating || shuttingDown) return;
+    hydrating = true;
+    try {
+      const result = await factorHydrator.hydrate();
+      console.info('FactorHydrator run completed', result);
+    } catch (error) {
+      console.error('FactorHydrator run failed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      hydrating = false;
+    }
+  };
+
+  const runConsolidation = async (): Promise<void> => {
+    if (consolidating || shuttingDown) return;
+    consolidating = true;
     try {
       const result = await consolidator.consolidate();
       console.info('DataConsolidator run completed', result);
@@ -42,7 +72,7 @@ async function main(): Promise<void> {
         error: error instanceof Error ? error.message : String(error),
       });
     } finally {
-      running = false;
+      consolidating = false;
     }
   };
 
@@ -50,7 +80,8 @@ async function main(): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
     console.info(`Shutting down eco-jobs (${signal})`);
-    if (timer) clearInterval(timer);
+    if (consolidatorTimer) clearInterval(consolidatorTimer);
+    if (hydratorTimer) clearInterval(hydratorTimer);
     await Promise.allSettled([hotStoreFlush.close(), primaryDb.close()]);
   };
 
@@ -61,16 +92,26 @@ async function main(): Promise<void> {
     void shutdown('SIGTERM');
   });
 
-  await runOnce();
+  await runHydration();
+
+  if (!hydrateOnly) {
+    await runConsolidation();
+  }
 
   if (once) {
     await shutdown('once');
     return;
   }
 
-  timer = setInterval(() => {
-    void runOnce();
-  }, config.consolidatorIntervalSeconds * 1000);
+  hydratorTimer = setInterval(() => {
+    void runHydration();
+  }, config.factorHydrationIntervalSeconds * 1000);
+
+  if (!hydrateOnly) {
+    consolidatorTimer = setInterval(() => {
+      void runConsolidation();
+    }, config.consolidatorIntervalSeconds * 1000);
+  }
 }
 
 void main().catch((error) => {

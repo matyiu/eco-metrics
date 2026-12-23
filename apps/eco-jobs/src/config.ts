@@ -5,6 +5,11 @@ export interface EcoJobsConfig {
   readonly consolidatorIntervalSeconds: number;
   readonly consolidatorKeyPattern: string;
   readonly consolidatorScanCount: number;
+  readonly carbonProvider: string;
+  readonly electricityMapsApiKey?: string | undefined;
+  readonly electricityMapsBaseUrl: string;
+  readonly factorHydrationIntervalSeconds: number;
+  readonly factorHydrationTimeoutMs: number;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): EcoJobsConfig {
@@ -15,6 +20,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): EcoJobsConfig 
     consolidatorIntervalSeconds: readPositiveInt(env, 'CONSOLIDATOR_INTERVAL_SECONDS', 900),
     consolidatorKeyPattern: env['CONSOLIDATOR_KEY_PATTERN'] ?? 'eco:*',
     consolidatorScanCount: readPositiveInt(env, 'CONSOLIDATOR_SCAN_COUNT', 200),
+    carbonProvider: env['CARBON_PROVIDER'] ?? 'static',
+    electricityMapsApiKey: env['ELECTRICITY_MAPS_API_KEY']?.trim() || undefined,
+    electricityMapsBaseUrl: env['ELECTRICITY_MAPS_BASE_URL'] ?? 'https://api.electricitymap.org',
+    factorHydrationIntervalSeconds: readPositiveInt(
+      env,
+      'FACTOR_HYDRATION_INTERVAL_SECONDS',
+      86400,
+    ),
+    factorHydrationTimeoutMs: readPositiveInt(env, 'FACTOR_HYDRATION_TIMEOUT_MS', 5000),
   };
 }
 
