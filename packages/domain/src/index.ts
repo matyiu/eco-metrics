@@ -47,6 +47,27 @@ export type {
   UserPrintMonthlyDelta,
 } from './ports/hot-store.port.js';
 
+export type { HotStoreFlushPort } from './ports/hot-store-flush.port.js';
+
+export type {
+  DeviceMonthlyConsolidationDelta,
+  DisplaySpec,
+  PrimaryDbPort,
+  PrinterMonthlyConsolidationDelta,
+  TenantDailyConsolidationDelta,
+  UserPrintMonthlyConsolidationDelta,
+} from './ports/primary-db.port.js';
+
+export {
+  STATIC_EMISSION_FACTORS,
+  STATIC_EMISSION_FACTOR_SOURCE,
+  buildStaticEmissionFactorSeed,
+  formatUtcMonth,
+  type EmissionFactor,
+  type EmissionFactorStatus,
+  type StaticEmissionFactorEntry,
+} from './emission-factors.js';
+
 export { formatFiveMinuteWindow } from './window.js';
 
 export {
