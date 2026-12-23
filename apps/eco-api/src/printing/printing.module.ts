@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { PrintingRankingsFinder } from './application/PrintingRankingsFinder.js';
 import { PrintingSummaryFinder } from './application/PrintingSummaryFinder.js';
 import {
   PRINTER_MONTHLY_READ_REPOSITORY,
@@ -12,6 +13,7 @@ import { MongoUserPrintMonthlyReadRepository } from './infrastructure/mongo/Mong
   controllers: [PrintingController],
   providers: [
     PrintingSummaryFinder,
+    PrintingRankingsFinder,
     {
       provide: PRINTER_MONTHLY_READ_REPOSITORY,
       useClass: MongoPrinterMonthlyReadRepository,
