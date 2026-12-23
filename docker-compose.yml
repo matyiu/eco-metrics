@@ -1,6 +1,22 @@
-services: {}
+services:
+  redis-hot-store:
+    image: redis:7-alpine
+    container_name: eco-redis-hot-store
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_HOT_STORE_PORT:-6379}:6379"
+    volumes:
+      - redis-hot-store-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - eco-network
 
-volumes: {}
+volumes:
+  redis-hot-store-data:
 
 networks:
   eco-network:
