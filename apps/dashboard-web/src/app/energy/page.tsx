@@ -73,6 +73,35 @@ export default function EnergyPage() {
       : summary.contextualMessage.radioactive
     : null;
 
+  const statusBadge =
+    summary && !loading ? (
+      <span
+        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+          !summary.dataFreshness.hasData
+            ? 'border-[var(--eco-border)] bg-[var(--eco-surface-muted)] text-[var(--eco-text-muted)]'
+            : summary.dataFreshness.usesProvisionalFactors
+              ? 'border-[var(--eco-amber-border)] bg-[var(--eco-amber-soft)] text-[var(--eco-amber)]'
+              : 'border-[var(--eco-primary-border)] bg-[var(--eco-primary-soft)] text-[var(--eco-primary)]'
+        }`}
+      >
+        <span
+          className={`h-1.5 w-1.5 rounded-full ${
+            !summary.dataFreshness.hasData
+              ? 'bg-[var(--eco-text-muted)]'
+              : summary.dataFreshness.usesProvisionalFactors
+                ? 'bg-[var(--eco-amber)]'
+                : 'bg-[var(--eco-primary)]'
+          }`}
+          aria-hidden="true"
+        />
+        {summary.dataFreshness.hasData
+          ? `${summary.dataFreshness.countries.join(', ') || 'Active'} · ${
+              summary.dataFreshness.usesProvisionalFactors ? 'Provisional factors' : 'Final factors'
+            }`
+          : 'No telemetry yet'}
+      </span>
+    ) : null;
+
   return (
     <AppShell
       tenantId={DEFAULT_TENANT_ID}
@@ -84,11 +113,12 @@ export default function EnergyPage() {
       description="Electricity consumption, multi-country carbon and radioactive waste impact, and Top 100 devices."
       showYearSelector={false}
       headerActions={<MetricModeSwitch value={metricMode} onChange={handleMetricChange} />}
+      statusBadge={statusBadge}
     >
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-[var(--eco-amber)]/40 bg-[var(--eco-amber-soft)] px-4 py-3 text-sm text-[var(--eco-amber)]"
+          className="rounded-xl border border-[var(--eco-amber-border)] bg-[var(--eco-amber-soft)] px-4 py-3 text-sm font-medium text-[var(--eco-amber)]"
         >
           {error}
         </div>
@@ -97,18 +127,6 @@ export default function EnergyPage() {
       <ContextualBanner message={activeMessage} loading={loading} />
 
       <EnergyKpiGrid mode={metricMode} kpis={summary?.kpis ?? null} loading={loading} />
-
-      {summary && !loading && (
-        <p className="text-xs text-[var(--eco-text-muted)]">
-          {summary.dataFreshness.hasData
-            ? `Active countries: ${summary.dataFreshness.countries.join(', ') || 'None'}${
-                summary.dataFreshness.usesProvisionalFactors
-                  ? ' · Includes provisional emission factors'
-                  : ' · Final emission factors'
-              }`
-            : `No consolidated energy telemetry recorded yet for ${month}.`}
-        </p>
-      )}
 
       <DailyEnergyChart
         month={month}

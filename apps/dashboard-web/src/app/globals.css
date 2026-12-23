@@ -1,20 +1,92 @@
 @import "tailwindcss";
 
 :root {
-  --eco-bg: #f6f8f7;
+  /* Surfaces */
+  --eco-bg: #f3f6f4;
   --eco-surface: #ffffff;
-  --eco-surface-muted: #eff4f1;
-  --eco-border: #dce5df;
-  --eco-text: #16241d;
-  --eco-text-muted: #52665b;
-  --eco-primary: #147a52;
-  --eco-primary-soft: #e6f5ee;
-  --eco-amber: #b4690e;
-  --eco-amber-soft: #fef5e7;
+  --eco-surface-subtle: #f8faf9;
+  --eco-surface-muted: #ebf1ed;
+  --eco-surface-hover: #e1eae4;
+
+  /* Borders */
+  --eco-border: #d5dfd9;
+  --eco-border-strong: #b7c6bd;
+
+  /* Typography — all WCAG 2.1 AA (>= 4.5:1) verified */
+  --eco-text: #102019;
+  --eco-text-secondary: #334a3e;
+  --eco-text-muted: #4a6155;
+
+  /* Brand & Positive (Forest Green) */
+  --eco-primary: #0f6b47;
+  --eco-primary-hover: #0b5337;
+  --eco-primary-soft: #e3f3eb;
+  --eco-primary-border: #a5d5bd;
+
+  /* Secondary Series (Color-blind distinct Ocean Blue) */
+  --eco-secondary: #246396;
+  --eco-secondary-soft: #e6f0f8;
+
+  /* Warning / Increase / Actionable (Accessible Burnt Amber >= 6:1) */
+  --eco-amber: #8a4b04;
+  --eco-amber-hover: #703d03;
+  --eco-amber-soft: #fef2df;
+  --eco-amber-border: #efc98c;
+
+  /* Chart helpers */
+  --eco-chart-energy: #0f6b47;
+  --eco-chart-printing: #2c71a8;
+  --eco-chart-bw: #3d5248;
+  --eco-chart-color: #c7721a;
+  --eco-chart-grid: #e8efeb;
+  --eco-chart-axis: #c9d5ce;
+  --eco-chart-label: #4a6155;
+
+  /* Focus ring */
+  --eco-focus: #0f6b47;
 }
 
-body {
-  background-color: var(--eco-bg);
-  color: var(--eco-text);
-  font-feature-settings: "tnum" on, "lnum" on;
+@layer base {
+  html {
+    font-family:
+      "Inter",
+      "Plus Jakarta Sans",
+      ui-sans-serif,
+      system-ui,
+      -apple-system,
+      BlinkMacSystemFont,
+      "Segoe UI",
+      Roboto,
+      "Helvetica Neue",
+      Arial,
+      sans-serif;
+    color-scheme: light;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--eco-bg);
+    color: var(--eco-text);
+    font-feature-settings: "tnum" on, "lnum" on, "cv02" on, "cv03" on;
+  }
+
+  /* Consistent accessible focus indicators */
+  a:focus-visible,
+  button:focus-visible,
+  select:focus-visible,
+  input:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid var(--eco-focus);
+    outline-offset: 2px;
+  }
+}
+
+/* Native <dialog> backdrop styling */
+dialog.eco-drawer::backdrop {
+  background-color: rgb(16 32 25 / 0.42);
+  backdrop-filter: blur(2px);
+}
+
+dialog.eco-drawer[open] {
+  display: flex;
 }

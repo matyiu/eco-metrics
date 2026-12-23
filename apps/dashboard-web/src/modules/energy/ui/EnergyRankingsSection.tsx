@@ -97,21 +97,21 @@ export function EnergyRankingsSection({
   return (
     <section
       aria-label="Top 100 device energy rankings"
-      className="rounded-xl border border-[var(--eco-border)] bg-[var(--eco-surface)] shadow-xs"
+      className="rounded-2xl border border-[var(--eco-border)] bg-[var(--eco-surface)] shadow-2xs"
     >
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--eco-border)] px-6 py-4">
         <div>
-          <h3 className="text-base font-semibold text-[var(--eco-text)]">Top 100 Devices</h3>
-          <p className="text-xs text-[var(--eco-text-muted)]">
+          <h2 className="text-base font-semibold text-[var(--eco-text)]">Top 100 Devices</h2>
+          <p className="mt-0.5 text-xs text-[var(--eco-text-muted)]">
             Multi-country impact calculated at read time ({isCo2 ? 'CO₂ Footprint' : 'Radioactive Waste'})
-            {onSelectDevice ? ' — click any row for device details' : ''}
+            {onSelectDevice ? ' — select any device for full breakdown' : ''}
           </p>
         </div>
 
         <div
           role="tablist"
           aria-label="Device ranking views"
-          className="inline-flex flex-wrap rounded-lg border border-[var(--eco-border)] bg-[var(--eco-surface-muted)] p-0.5"
+          className="inline-flex flex-wrap rounded-xl border border-[var(--eco-border)] bg-[var(--eco-surface-muted)] p-0.5"
         >
           {TABS.map((tab) => (
             <button
@@ -120,11 +120,11 @@ export function EnergyRankingsSection({
               role="tab"
               aria-selected={activeTab === tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                 activeTab === tab.id
-                  ? 'rounded-md bg-[var(--eco-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--eco-primary)] shadow-xs'
-                  : 'rounded-md px-3 py-1.5 text-xs font-medium text-[var(--eco-text-muted)] hover:text-[var(--eco-text)]'
-              }
+                  ? 'bg-[var(--eco-surface)] text-[var(--eco-primary)] shadow-2xs'
+                  : 'text-[var(--eco-text-muted)] hover:text-[var(--eco-text)]'
+              }`}
             >
               {tab.label}
             </button>
@@ -135,7 +135,7 @@ export function EnergyRankingsSection({
       {error && (
         <div
           role="alert"
-          className="m-4 rounded-lg border border-[var(--eco-amber)]/40 bg-[var(--eco-amber-soft)] px-4 py-2.5 text-sm text-[var(--eco-amber)]"
+          className="m-4 rounded-xl border border-[var(--eco-amber-border)] bg-[var(--eco-amber-soft)] px-4 py-2.5 text-sm font-medium text-[var(--eco-amber)]"
         >
           {error}
         </div>
@@ -143,7 +143,7 @@ export function EnergyRankingsSection({
 
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
-          <thead className="border-b border-[var(--eco-border)] bg-[var(--eco-surface-muted)]/60 text-xs font-medium uppercase tracking-wide text-[var(--eco-text-muted)]">
+          <thead className="border-b border-[var(--eco-border)] bg-[var(--eco-surface-muted)]/70 text-xs font-semibold uppercase tracking-wide text-[var(--eco-text-muted)]">
             <tr>
               <th scope="col" className="w-12 px-4 py-3 text-right">
                 #
@@ -205,17 +205,37 @@ export function EnergyRankingsSection({
                     className={
                       onSelectDevice
                         ? 'cursor-pointer transition-colors hover:bg-[var(--eco-primary-soft)]/50'
-                        : 'hover:bg-[var(--eco-surface-muted)]/40'
+                        : 'hover:bg-[var(--eco-surface-subtle)]'
                     }
                   >
                     <td className="px-4 py-3 text-right text-xs text-[var(--eco-text-muted)] tabular-nums">
                       {(page - 1) * PAGE_LIMIT + idx + 1}
                     </td>
                     <td className="px-4 py-3">
-                      <div className="font-medium text-[var(--eco-text)]">{item.deviceName}</div>
-                      <div className="text-xs text-[var(--eco-text-muted)]">{item.deviceId}</div>
+                      {onSelectDevice ? (
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onSelectDevice(item.deviceId);
+                          }}
+                          className="rounded-sm text-left transition-colors hover:text-[var(--eco-primary)]"
+                        >
+                          <div className="font-semibold text-[var(--eco-text)] hover:text-[var(--eco-primary)]">
+                            {item.deviceName}
+                          </div>
+                          <div className="text-xs text-[var(--eco-text-muted)]">{item.deviceId}</div>
+                        </button>
+                      ) : (
+                        <>
+                          <div className="font-semibold text-[var(--eco-text)]">
+                            {item.deviceName}
+                          </div>
+                          <div className="text-xs text-[var(--eco-text-muted)]">{item.deviceId}</div>
+                        </>
+                      )}
                     </td>
-                    <td className="px-4 py-3 text-[var(--eco-text-muted)]">{item.lastUser}</td>
+                    <td className="px-4 py-3 text-[var(--eco-text-secondary)]">{item.lastUser}</td>
                     <td className="px-4 py-3 text-right tabular-nums">
                       {formatHours(item.activeHours)}
                     </td>
@@ -231,7 +251,7 @@ export function EnergyRankingsSection({
                     <td className="px-4 py-3 text-right tabular-nums">
                       {formatMetricValue(afkVal)}
                     </td>
-                    <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                    <td className="px-4 py-3 text-right font-bold tabular-nums">
                       {formatMetricValue(totalVal)}
                     </td>
                   </tr>

@@ -106,7 +106,7 @@ export default function PrintingPage() {
       {summaryError && (
         <div
           role="alert"
-          className="rounded-xl border border-[var(--eco-amber)]/40 bg-[var(--eco-amber-soft)] px-4 py-3 text-sm text-[var(--eco-amber)]"
+          className="rounded-xl border border-[var(--eco-amber-border)] bg-[var(--eco-amber-soft)] px-4 py-3 text-sm font-medium text-[var(--eco-amber)]"
         >
           {summaryError}
         </div>

@@ -1,5 +1,14 @@
 'use client';
 
+import type { ReactNode } from 'react';
+import {
+  FileTextIcon,
+  MinusIcon,
+  PrinterIcon,
+  TrendingDownIcon,
+  TrendingUpIcon,
+  UsersIcon,
+} from '@/components/shared/Icons';
 import {
   formatInteger,
   formatMetricValue,
@@ -12,12 +21,20 @@ export interface PrintingKpiGridProps {
   readonly loading: boolean;
 }
 
+interface BreakdownItem {
+  readonly label: string;
+  readonly value: string;
+}
+
 interface PrintingCardProps {
   readonly title: string;
   readonly metric: PrintingKpiValue | null;
   readonly unitLabel: string;
   readonly subtext?: string;
+  readonly breakdown?: readonly BreakdownItem[];
   readonly loading: boolean;
+  readonly icon: ReactNode;
+  readonly accent?: 'primary' | 'secondary' | 'amber';
   readonly formatValue?: (val: number) => string;
 }
 
@@ -26,62 +43,130 @@ function PrintingKpiCard({
   metric,
   unitLabel,
   subtext,
+  breakdown,
   loading,
+  icon,
+  accent = 'primary',
   formatValue = (v) => formatMetricValue(v),
 }: PrintingCardProps) {
   const direction = metric?.trend.direction ?? 'no-data';
 
   const badgeStyles =
     direction === 'down'
-      ? 'bg-[var(--eco-primary-soft)] text-[var(--eco-primary)]'
+      ? 'bg-[var(--eco-primary-soft)] text-[var(--eco-primary)] border border-[var(--eco-primary-border)]'
       : direction === 'up'
-        ? 'bg-[var(--eco-amber-soft)] text-[var(--eco-amber)]'
-        : 'bg-[var(--eco-surface-muted)] text-[var(--eco-text-muted)]';
+        ? 'bg-[var(--eco-amber-soft)] text-[var(--eco-amber)] border border-[var(--eco-amber-border)]'
+        : 'bg-[var(--eco-surface-muted)] text-[var(--eco-text-muted)] border border-[var(--eco-border)]';
 
-  const arrow = direction === 'down' ? '↓' : direction === 'up' ? '↑' : '→';
+  const iconContainerStyles =
+    accent === 'amber'
+      ? 'bg-[var(--eco-amber-soft)] text-[var(--eco-amber)]'
+      : accent === 'secondary'
+        ? 'bg-[var(--eco-secondary-soft)] text-[var(--eco-secondary)]'
+        : 'bg-[var(--eco-primary-soft)] text-[var(--eco-primary)]';
+
+  const TrendIcon =
+    direction === 'down'
+      ? TrendingDownIcon
+      : direction === 'up'
+        ? TrendingUpIcon
+        : MinusIcon;
+
+  const srTrendContext =
+    direction === 'down'
+      ? 'Reduction compared to previous month (improvement). '
+      : direction === 'up'
+        ? 'Increase compared to previous month. '
+        : 'No comparison baseline. ';
 
   return (
-    <article className="rounded-xl border border-[var(--eco-border)] bg-[var(--eco-surface)] p-5 shadow-xs transition-shadow hover:shadow-sm">
-      <p className="text-xs font-medium uppercase tracking-wide text-[var(--eco-text-muted)]">
-        {title}
-      </p>
-
-      {loading ? (
-        <div className="mt-3 space-y-2.5 animate-pulse" aria-busy="true">
-          <div className="h-8 w-28 rounded bg-[var(--eco-surface-muted)]" />
-          <div className="h-4 w-40 rounded bg-[var(--eco-surface-muted)]" />
-          <div className="h-5 w-36 rounded-full bg-[var(--eco-surface-muted)]" />
+    <article className="flex flex-col justify-between rounded-2xl border border-[var(--eco-border)] bg-[var(--eco-surface)] p-6 shadow-2xs">
+      <div>
+        <div className="flex items-start justify-between gap-3">
+          <p className="text-xs font-semibold uppercase tracking-[0.04em] text-[var(--eco-text-muted)]">
+            {title}
+          </p>
+          <span
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${iconContainerStyles}`}
+            aria-hidden="true"
+          >
+            {icon}
+          </span>
         </div>
-      ) : (
-        <>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl font-semibold tracking-tight text-[var(--eco-text)]">
-              {metric ? formatValue(metric.value) : '—'}
-            </span>
-            <span className="text-xs font-medium text-[var(--eco-text-muted)]">{unitLabel}</span>
+
+        {loading ? (
+          <div className="mt-4 space-y-3 animate-pulse" aria-busy="true">
+            <div className="h-9 w-28 rounded-lg bg-[var(--eco-surface-muted)]" />
+            <div className="h-12 w-full rounded-xl bg-[var(--eco-surface-muted)]" />
+            <div className="h-6 w-36 rounded-full bg-[var(--eco-surface-muted)]" />
           </div>
+        ) : (
+          <>
+            <div className="mt-3 flex flex-wrap items-baseline gap-2">
+              <span
+                className={
+                  metric
+                    ? 'text-[32px] font-bold leading-tight tracking-tight text-[var(--eco-text)] tabular-nums'
+                    : 'text-[32px] font-normal leading-tight tracking-tight text-[var(--eco-text-muted)]'
+                }
+              >
+                {metric ? formatValue(metric.value) : '—'}
+              </span>
+              <span className="text-[13px] font-medium text-[var(--eco-text-muted)]">
+                {unitLabel}
+              </span>
+            </div>
 
-          {subtext && (
-            <p className="mt-1.5 text-xs text-[var(--eco-text-muted)]">{subtext}</p>
-          )}
+            {subtext && (
+              <p className="mt-2.5 text-[13px] leading-relaxed text-[var(--eco-text-secondary)] tabular-nums">
+                {subtext}
+              </p>
+            )}
 
-          <div className="mt-3">
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${badgeStyles}`}
-            >
-              {direction !== 'no-data' && <span aria-hidden="true">{arrow}</span>}
+            {breakdown && breakdown.length > 0 && (
+              <dl className="mt-4 grid grid-cols-2 gap-2">
+                {breakdown.map((item) => (
+                  <div
+                    key={item.label}
+                    className="rounded-xl border border-[var(--eco-border)]/80 bg-[var(--eco-surface-subtle)] px-3 py-2"
+                  >
+                    <dt className="text-[11px] font-medium text-[var(--eco-text-muted)]">
+                      {item.label}
+                    </dt>
+                    <dd className="mt-0.5 text-[13px] font-semibold text-[var(--eco-text)] tabular-nums">
+                      {item.value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </>
+        )}
+      </div>
+
+      {!loading && (
+        <div className="mt-5">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${badgeStyles}`}
+          >
+            <TrendIcon className="h-3.5 w-3.5" />
+            <span className="sr-only">{srTrendContext}</span>
+            <span>
               {metric ? formatTrendPercent(metric.trend.deltaPercent) : 'No prior baseline'}
             </span>
-          </div>
-        </>
+          </span>
+        </div>
       )}
     </article>
   );
 }
 
 export function PrintingKpiGrid({ kpis, loading }: PrintingKpiGridProps) {
-  const splitSubtext = kpis
-    ? `${formatInteger(kpis.bwPages)} B&W · ${formatInteger(kpis.colorPages)} Color`
+  const splitBreakdown = kpis
+    ? [
+        { label: 'Black & White', value: formatInteger(kpis.bwPages) },
+        { label: 'Color', value: formatInteger(kpis.colorPages) },
+      ]
     : undefined;
   const usersSubtext = kpis
     ? `Across ${formatInteger(kpis.activeUsers)} active printing users`
@@ -90,22 +175,26 @@ export function PrintingKpiGrid({ kpis, loading }: PrintingKpiGridProps) {
   return (
     <section
       aria-label="Printing key performance indicators"
-      className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+      className="grid gap-4 md:grid-cols-2 xl:grid-cols-3"
     >
       <PrintingKpiCard
         title="Total Printed Pages"
         metric={kpis?.totalPages ?? null}
         unitLabel="pages"
-        subtext={splitSubtext}
+        breakdown={splitBreakdown}
         loading={loading}
+        icon={<FileTextIcon className="h-4.5 w-4.5" />}
+        accent="secondary"
         formatValue={(v) => formatInteger(v)}
       />
       <PrintingKpiCard
         title="Printing Footprint"
         metric={kpis?.kgCo2e ?? null}
         unitLabel="kgCO₂e"
-        subtext="4.5 g B&W · 7.0 g Color per A4 page"
+        subtext="4.5 g per B&W page · 7.0 g per Color page"
         loading={loading}
+        icon={<PrinterIcon className="h-4.5 w-4.5" />}
+        accent="primary"
       />
       <PrintingKpiCard
         title="Average per User"
@@ -113,6 +202,8 @@ export function PrintingKpiGrid({ kpis, loading }: PrintingKpiGridProps) {
         unitLabel="pages / user"
         subtext={usersSubtext}
         loading={loading}
+        icon={<UsersIcon className="h-4.5 w-4.5" />}
+        accent="amber"
       />
     </section>
   );

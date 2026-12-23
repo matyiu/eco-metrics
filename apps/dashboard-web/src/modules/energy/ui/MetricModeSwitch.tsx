@@ -1,5 +1,6 @@
 'use client';
 
+import { AlertTriangleIcon, GlobeIcon } from '@/components/shared/Icons';
 import type { EnergyMetricMode } from '../domain/types';
 
 export interface MetricModeSwitchProps {
@@ -9,40 +10,39 @@ export interface MetricModeSwitchProps {
 
 export function MetricModeSwitch({ value, onChange }: MetricModeSwitchProps) {
   return (
-    <div className="flex flex-col gap-1 text-xs font-medium text-[var(--eco-text-muted)]">
-      <span>Metric</span>
-      <div
-        role="radiogroup"
-        aria-label="Energy impact metric"
-        className="inline-flex rounded-lg border border-[var(--eco-border)] bg-[var(--eco-surface-muted)] p-0.5"
+    <div
+      role="radiogroup"
+      aria-label="Energy impact metric"
+      className="inline-flex rounded-xl border border-[var(--eco-border)] bg-[var(--eco-surface-muted)] p-1 shadow-2xs"
+    >
+      <button
+        type="button"
+        role="radio"
+        aria-checked={value === 'co2'}
+        onClick={() => onChange('co2')}
+        className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all ${
+          value === 'co2'
+            ? 'bg-[var(--eco-surface)] text-[var(--eco-primary)] shadow-2xs'
+            : 'text-[var(--eco-text-muted)] hover:text-[var(--eco-text)]'
+        }`}
       >
-        <button
-          type="button"
-          role="radio"
-          aria-checked={value === 'co2'}
-          onClick={() => onChange('co2')}
-          className={
-            value === 'co2'
-              ? 'rounded-md bg-[var(--eco-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--eco-primary)] shadow-xs transition-colors'
-              : 'rounded-md px-3 py-1.5 text-xs font-medium text-[var(--eco-text-muted)] transition-colors hover:text-[var(--eco-text)]'
-          }
-        >
-          CO₂ Footprint
-        </button>
-        <button
-          type="button"
-          role="radio"
-          aria-checked={value === 'radioactive'}
-          onClick={() => onChange('radioactive')}
-          className={
-            value === 'radioactive'
-              ? 'rounded-md bg-[var(--eco-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--eco-amber)] shadow-xs transition-colors'
-              : 'rounded-md px-3 py-1.5 text-xs font-medium text-[var(--eco-text-muted)] transition-colors hover:text-[var(--eco-text)]'
-          }
-        >
-          Radioactive Waste
-        </button>
-      </div>
+        <GlobeIcon className="h-3.5 w-3.5" />
+        CO₂ Footprint
+      </button>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={value === 'radioactive'}
+        onClick={() => onChange('radioactive')}
+        className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all ${
+          value === 'radioactive'
+            ? 'bg-[var(--eco-surface)] text-[var(--eco-amber)] shadow-2xs'
+            : 'text-[var(--eco-text-muted)] hover:text-[var(--eco-text)]'
+        }`}
+      >
+        <AlertTriangleIcon className="h-3.5 w-3.5" />
+        Radioactive Waste
+      </button>
     </div>
   );
 }

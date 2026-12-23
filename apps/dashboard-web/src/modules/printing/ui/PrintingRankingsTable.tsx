@@ -35,12 +35,12 @@ export function PrintingRankingsTable({
   return (
     <section
       aria-label="Top 100 printing rankings"
-      className="rounded-xl border border-[var(--eco-border)] bg-[var(--eco-surface)] shadow-xs"
+      className="rounded-2xl border border-[var(--eco-border)] bg-[var(--eco-surface)] shadow-2xs"
     >
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--eco-border)] px-6 py-4">
         <div>
-          <h3 className="text-base font-semibold text-[var(--eco-text)]">Top 100 Rankings</h3>
-          <p className="text-xs text-[var(--eco-text-muted)]">
+          <h2 className="text-base font-semibold text-[var(--eco-text)]">Top 100 Rankings</h2>
+          <p className="mt-0.5 text-xs text-[var(--eco-text-muted)]">
             Highest printing volume ordered by total pages
           </p>
         </div>
@@ -48,18 +48,18 @@ export function PrintingRankingsTable({
         <div
           role="tablist"
           aria-label="Ranking category"
-          className="inline-flex rounded-lg border border-[var(--eco-border)] bg-[var(--eco-surface-muted)] p-0.5"
+          className="inline-flex rounded-xl border border-[var(--eco-border)] bg-[var(--eco-surface-muted)] p-0.5"
         >
           <button
             type="button"
             role="tab"
             aria-selected={by === 'printers'}
             onClick={() => onByChange('printers')}
-            className={
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
               by === 'printers'
-                ? 'rounded-md bg-[var(--eco-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--eco-primary)] shadow-xs'
-                : 'rounded-md px-3 py-1.5 text-xs font-medium text-[var(--eco-text-muted)] hover:text-[var(--eco-text)]'
-            }
+                ? 'bg-[var(--eco-surface)] text-[var(--eco-primary)] shadow-2xs'
+                : 'text-[var(--eco-text-muted)] hover:text-[var(--eco-text)]'
+            }`}
           >
             Printers
           </button>
@@ -68,11 +68,11 @@ export function PrintingRankingsTable({
             role="tab"
             aria-selected={by === 'users'}
             onClick={() => onByChange('users')}
-            className={
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
               by === 'users'
-                ? 'rounded-md bg-[var(--eco-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--eco-primary)] shadow-xs'
-                : 'rounded-md px-3 py-1.5 text-xs font-medium text-[var(--eco-text-muted)] hover:text-[var(--eco-text)]'
-            }
+                ? 'bg-[var(--eco-surface)] text-[var(--eco-primary)] shadow-2xs'
+                : 'text-[var(--eco-text-muted)] hover:text-[var(--eco-text)]'
+            }`}
           >
             Users
           </button>
@@ -82,7 +82,7 @@ export function PrintingRankingsTable({
       {error && (
         <div
           role="alert"
-          className="m-4 rounded-lg border border-[var(--eco-amber)]/40 bg-[var(--eco-amber-soft)] px-4 py-2.5 text-sm text-[var(--eco-amber)]"
+          className="m-4 rounded-xl border border-[var(--eco-amber-border)] bg-[var(--eco-amber-soft)] px-4 py-2.5 text-sm font-medium text-[var(--eco-amber)]"
         >
           {error}
         </div>
@@ -90,7 +90,7 @@ export function PrintingRankingsTable({
 
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
-          <thead className="border-b border-[var(--eco-border)] bg-[var(--eco-surface-muted)]/60 text-xs font-medium uppercase tracking-wide text-[var(--eco-text-muted)]">
+          <thead className="border-b border-[var(--eco-border)] bg-[var(--eco-surface-muted)]/70 text-xs font-semibold uppercase tracking-wide text-[var(--eco-text-muted)]">
             <tr>
               <th scope="col" className="w-12 px-4 py-3 text-right">
                 #
@@ -140,22 +140,22 @@ export function PrintingRankingsTable({
               (items as readonly PrinterRankingItem[]).map((item, idx) => (
                 <tr
                   key={`${item.printerName}-${idx}`}
-                  className="hover:bg-[var(--eco-surface-muted)]/40"
+                  className="transition-colors hover:bg-[var(--eco-surface-subtle)]"
                 >
                   <td className="px-4 py-3 text-right text-xs text-[var(--eco-text-muted)] tabular-nums">
                     {(page - 1) * limit + idx + 1}
                   </td>
-                  <td className="px-4 py-3 font-medium text-[var(--eco-text)]">
+                  <td className="px-4 py-3 font-semibold text-[var(--eco-text)]">
                     {item.printerName}
                   </td>
-                  <td className="px-4 py-3 text-[var(--eco-text-muted)]">{item.lastUser}</td>
+                  <td className="px-4 py-3 text-[var(--eco-text-secondary)]">{item.lastUser}</td>
                   <td className="px-4 py-3 text-right tabular-nums">
                     {formatInteger(item.bwPages)}
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">
                     {formatInteger(item.colorPages)}
                   </td>
-                  <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                  <td className="px-4 py-3 text-right font-bold tabular-nums">
                     {formatInteger(item.totalPages)}
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">
@@ -167,12 +167,12 @@ export function PrintingRankingsTable({
               (items as readonly UserPrintRankingItem[]).map((item, idx) => (
                 <tr
                   key={`${item.deviceUser}-${idx}`}
-                  className="hover:bg-[var(--eco-surface-muted)]/40"
+                  className="transition-colors hover:bg-[var(--eco-surface-subtle)]"
                 >
                   <td className="px-4 py-3 text-right text-xs text-[var(--eco-text-muted)] tabular-nums">
                     {(page - 1) * limit + idx + 1}
                   </td>
-                  <td className="px-4 py-3 font-medium text-[var(--eco-text)]">
+                  <td className="px-4 py-3 font-semibold text-[var(--eco-text)]">
                     {item.deviceUser}
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">
@@ -181,7 +181,7 @@ export function PrintingRankingsTable({
                   <td className="px-4 py-3 text-right tabular-nums">
                     {formatInteger(item.colorPages)}
                   </td>
-                  <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                  <td className="px-4 py-3 text-right font-bold tabular-nums">
                     {formatInteger(item.totalPages)}
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">
