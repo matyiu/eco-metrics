@@ -4,8 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@eco-metrics/domain": "workspace:*",
-    "@eco-metrics/event-stream": "workspace:*"
+    "@eco-metrics/domain": "workspace:*"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

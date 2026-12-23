@@ -29,3 +29,8 @@ export type {
   EventStreamPort,
   EventStreamReadOptions,
 } from './ports/event-stream.port.js';
+
+export type {
+  IngestionCachePort,
+  RateLimitResult,
+} from './ports/ingestion-cache.port.js';

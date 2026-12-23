@@ -3,6 +3,7 @@
   "references": [
     { "path": "./packages/domain" },
     { "path": "./packages/event-stream" },
+    { "path": "./apps/ingestion-gateway" },
     { "path": "./apps/device-simulator" }
   ]
 }

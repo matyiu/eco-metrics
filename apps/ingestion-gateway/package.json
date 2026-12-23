@@ -1,0 +1,20 @@
+{
+  "name": "@eco-metrics/ingestion-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@eco-metrics/domain": "workspace:*",
+    "@eco-metrics/event-stream": "workspace:*",
+    "fastify": "^5.6.0",
+    "ioredis": "^6.2.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/index.js"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0"
+  }
+}
