@@ -5,7 +5,8 @@
   "type": "module",
   "dependencies": {
     "@eco-metrics/domain": "workspace:*",
-    "@eco-metrics/event-stream": "workspace:*"
+    "@eco-metrics/event-stream": "workspace:*",
+    "ioredis": "^6.2.0"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

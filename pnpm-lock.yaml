@@ -213,6 +213,9 @@ importers:
       '@eco-metrics/event-stream':
         specifier: workspace:*
         version: link:../../packages/event-stream
+      ioredis:
+        specifier: ^6.2.0
+        version: 6.2.0
     devDependencies:
       '@types/node':
         specifier: ^24.0.0
