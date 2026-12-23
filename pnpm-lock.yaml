@@ -186,6 +186,16 @@ importers:
         specifier: ^26.6.12
         version: 26.6.12
 
+  apps/eco-jobs:
+    dependencies:
+      '@eco-metrics/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
+
   apps/ingestion-gateway:
     dependencies:
       '@eco-metrics/domain':
