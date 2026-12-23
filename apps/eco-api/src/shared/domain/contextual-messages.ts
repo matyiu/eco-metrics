@@ -1,5 +1,7 @@
 import type { TrendDirection } from './normalized-trend.js';
 
+export type ContextualMetricKind = 'total' | 'printing' | 'co2' | 'radioactive';
+
 export interface EquivalenceDefinition {
   readonly id: string;
   readonly label: string;
@@ -63,53 +65,105 @@ export const ACTIONABLE_TIPS: readonly string[] = [
   'Checking idle (AFK) power settings across meeting room displays is a great starting point for next week.',
 ];
 
+const PRINTING_POSITIVE_TIPS: readonly string[] = [
+  'Paper habits are moving in the right direction — fewer pages printed per day keeps your printing footprint light.',
+  'Great teamwork on reducing avoidable print jobs. Default duplex settings continue to pay off.',
+  'Nice progress! Sharing quick digital review workflows is helping cut unnecessary color and draft prints.',
+];
+
+const PRINTING_ACTIONABLE_TIPS: readonly string[] = [
+  'Printing ticked up slightly. Setting grayscale and double-sided as the default preset is a quick win.',
+  'Encourage a brief digital preview before printing multi-page decks or spreadsheets.',
+  'Batching print jobs and consolidating handouts reduces both paper volume and toner waste.',
+];
+
+const RADIOACTIVE_POSITIVE_TIPS: readonly string[] = [
+  'Great progress — lower electricity demand also reduces radioactive waste intensity across nuclear-heavy grids.',
+  'Steady gains! Trimming idle (AFK) consumption directly cuts both energy demand and radioactive waste.',
+];
+
+const RADIOACTIVE_ACTIONABLE_TIPS: readonly string[] = [
+  'Radioactive waste ticked up slightly with higher electricity usage. Enabling shorter sleep timeouts helps reduce total kWh.',
+  'Lowering monitor brightness and shutting down idle docks are easy ways to trim electricity draw across every region.',
+];
+
 export const ONBOARDING_TIP =
   'Once consolidated telemetry arrives for this period, you will see everyday equivalences and practical sustainability tips here.';
 
 function deterministicIndex(seed: string, length: number): number {
   let hash = 0;
   for (let i = 0; i < length; i += 1) {
-    // mix seed chars cleanly
     hash = (hash * 31 + seed.charCodeAt(i % seed.length)) >>> 0;
   }
   return hash % length;
 }
 
+function selectTipPool(
+  tone: 'positive' | 'actionable',
+  metric: ContextualMetricKind,
+): readonly string[] {
+  if (metric === 'printing') {
+    return tone === 'positive' ? PRINTING_POSITIVE_TIPS : PRINTING_ACTIONABLE_TIPS;
+  }
+  if (metric === 'radioactive') {
+    return tone === 'positive' ? RADIOACTIVE_POSITIVE_TIPS : RADIOACTIVE_ACTIONABLE_TIPS;
+  }
+  return tone === 'positive' ? POSITIVE_TIPS : ACTIONABLE_TIPS;
+}
+
 export function buildContextualMessage(
-  totalKgCo2e: number,
+  value: number,
   direction: TrendDirection,
   month: string,
+  metric: ContextualMetricKind = 'total',
 ): ContextualMessage {
-  if (direction === 'no-data' && totalKgCo2e <= 0) {
+  if (direction === 'no-data' && value <= 0) {
     return {
-      equivalence: { label: 'equivalent activity recorded yet', value: 0, unit: 'km' },
+      equivalence: {
+        label: 'equivalent activity recorded yet',
+        value: 0,
+        unit: metric === 'radioactive' ? 'mg' : 'km',
+      },
       tip: { tone: 'neutral', text: ONBOARDING_TIP },
     };
   }
 
-  const eq = EQUIVALENCE_SEED[deterministicIndex(`eq:${month}`, EQUIVALENCE_SEED.length)]!;
-  const rawValue = totalKgCo2e / eq.kgCo2ePerUnit;
-  const value = Math.round(rawValue * 100) / 100;
+  const equivalence: ContextualEquivalence =
+    metric === 'radioactive'
+      ? {
+          label: 'of high-level radioactive waste equivalent (approx. 1 mg per 5 kWh nuclear mix)',
+          value: Math.round(value * 100) / 100,
+          unit: 'mg',
+        }
+      : (() => {
+          const eq = EQUIVALENCE_SEED[deterministicIndex(`eq:${month}`, EQUIVALENCE_SEED.length)]!;
+          return {
+            label: eq.label,
+            value: Math.round((value / eq.kgCo2ePerUnit) * 100) / 100,
+            unit: eq.unit,
+          };
+        })();
 
   if (direction === 'down' || direction === 'flat') {
-    const text = POSITIVE_TIPS[deterministicIndex(`pos:${month}`, POSITIVE_TIPS.length)]!;
+    const pool = selectTipPool('positive', metric);
+    const text = pool[deterministicIndex(`pos:${metric}:${month}`, pool.length)]!;
     return {
-      equivalence: { label: eq.label, value, unit: eq.unit },
+      equivalence,
       tip: { tone: 'positive', text },
     };
   }
 
   if (direction === 'up') {
-    const text = ACTIONABLE_TIPS[deterministicIndex(`act:${month}`, ACTIONABLE_TIPS.length)]!;
+    const pool = selectTipPool('actionable', metric);
+    const text = pool[deterministicIndex(`act:${metric}:${month}`, pool.length)]!;
     return {
-      equivalence: { label: eq.label, value, unit: eq.unit },
+      equivalence,
       tip: { tone: 'actionable', text },
     };
   }
 
-  // Has current data but no previous baseline yet
   return {
-    equivalence: { label: eq.label, value, unit: eq.unit },
+    equivalence,
     tip: {
       tone: 'neutral',
       text: 'This month sets your baseline. Next month you will see a normalized daily trend comparison.',

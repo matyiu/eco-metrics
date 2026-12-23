@@ -2,22 +2,22 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   buildContextualMessage,
   type ContextualMessage,
-} from '../domain/contextual-messages.js';
+} from '../../shared/domain/contextual-messages.js';
 import {
   aggregateDailyEmissions,
   buildEmissionFactorMap,
-} from '../domain/emission-calculator.js';
+} from '../../shared/domain/emission-calculator.js';
 import {
   calculateNormalizedTrend,
   getPreviousMonth,
   type NormalizedTrend,
-} from '../domain/normalized-trend.js';
+} from '../../shared/domain/normalized-trend.js';
 import {
   EMISSION_FACTOR_READ_REPOSITORY,
   TENANT_DAILY_READ_REPOSITORY,
   type EmissionFactorReadRepository,
   type TenantDailyReadRepository,
-} from '../domain/ports.js';
+} from '../../shared/domain/ports.js';
 
 export interface OverviewQuery {
   readonly clientId: string;

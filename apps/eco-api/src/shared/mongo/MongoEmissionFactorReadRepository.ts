@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { EmissionFactor } from '@eco-metrics/domain';
-import type { EmissionFactorReadRepository } from '../../domain/ports.js';
+import type { EmissionFactorReadRepository } from '../domain/ports.js';
 import { MongoClientProvider } from './MongoClientProvider.js';
 
 export const EMISSION_FACTORS_COLLECTION = 'eco_emission_factors';

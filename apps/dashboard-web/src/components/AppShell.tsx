@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 
 export interface AppShellProps {
   readonly tenantId: string;
@@ -9,6 +10,10 @@ export interface AppShellProps {
   readonly year: string; // YYYY
   readonly onMonthChange: (month: string) => void;
   readonly onYearChange: (year: string) => void;
+  readonly title?: string;
+  readonly description?: string;
+  readonly showYearSelector?: boolean;
+  readonly headerActions?: ReactNode;
   readonly children: ReactNode;
 }
 
@@ -29,14 +34,25 @@ const MONTH_OPTIONS = [
 
 const YEAR_OPTIONS = ['2024', '2025', '2026', '2027'] as const;
 
+const NAV_ITEMS = [
+  { href: '/overview', label: 'Overview' },
+  { href: '/printing', label: 'Printed Copies' },
+  { href: '/energy', label: 'Energy' },
+] as const;
+
 export function AppShell({
   tenantId,
   month,
   year,
   onMonthChange,
   onYearChange,
+  title = 'Overview',
+  description = 'Combined carbon footprint and radioactive waste across energy use and printing.',
+  showYearSelector = true,
+  headerActions,
   children,
 }: AppShellProps) {
+  const pathname = usePathname();
   const monthPart = month.slice(5, 7) || '01';
 
   return (
@@ -59,33 +75,23 @@ export function AppShell({
           </div>
 
           <nav aria-label="Primary navigation" className="flex items-center gap-1">
-            <Link
-              href="/overview"
-              className="rounded-lg bg-[var(--eco-primary-soft)] px-3.5 py-2 text-sm font-medium text-[var(--eco-primary)] transition-colors"
-              aria-current="page"
-            >
-              Overview
-            </Link>
-            <button
-              type="button"
-              disabled
-              className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium text-[var(--eco-text-muted)] opacity-60"
-            >
-              Printed Copies
-              <span className="rounded bg-[var(--eco-surface-muted)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide">
-                Soon
-              </span>
-            </button>
-            <button
-              type="button"
-              disabled
-              className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium text-[var(--eco-text-muted)] opacity-60"
-            >
-              Energy
-              <span className="rounded bg-[var(--eco-surface-muted)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide">
-                Soon
-              </span>
-            </button>
+            {NAV_ITEMS.map((item) => {
+              const isActive = pathname === item.href || (item.href === '/overview' && pathname === '/');
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={
+                    isActive
+                      ? 'rounded-lg bg-[var(--eco-primary-soft)] px-3.5 py-2 text-sm font-medium text-[var(--eco-primary)] transition-colors'
+                      : 'rounded-lg px-3.5 py-2 text-sm font-medium text-[var(--eco-text-muted)] transition-colors hover:bg-[var(--eco-surface-muted)] hover:text-[var(--eco-text)]'
+                  }
+                >
+                  {item.label}
+                </Link>
+              );
+            })}
           </nav>
 
           <div className="flex items-center gap-3">
@@ -100,14 +106,14 @@ export function AppShell({
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
             <h2 className="text-2xl font-semibold tracking-tight text-[var(--eco-text)]">
-              Overview
+              {title}
             </h2>
-            <p className="mt-1 text-sm text-[var(--eco-text-muted)]">
-              Combined carbon footprint and radioactive waste across energy use and printing.
-            </p>
+            <p className="mt-1 text-sm text-[var(--eco-text-muted)]">{description}</p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-end gap-3">
+            {headerActions}
+
             <label className="flex flex-col gap-1 text-xs font-medium text-[var(--eco-text-muted)]">
               Month
               <select
@@ -123,24 +129,26 @@ export function AppShell({
               </select>
             </label>
 
-            <label className="flex flex-col gap-1 text-xs font-medium text-[var(--eco-text-muted)]">
-              Year
-              <select
-                value={year}
-                onChange={(event) => {
-                  const nextYear = event.target.value;
-                  onYearChange(nextYear);
-                  onMonthChange(`${nextYear}-${monthPart}`);
-                }}
-                className="rounded-lg border border-[var(--eco-border)] bg-[var(--eco-surface)] px-3 py-2 text-sm font-medium text-[var(--eco-text)] shadow-xs focus:border-[var(--eco-primary)] focus:outline-none"
-              >
-                {YEAR_OPTIONS.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {showYearSelector && (
+              <label className="flex flex-col gap-1 text-xs font-medium text-[var(--eco-text-muted)]">
+                Year
+                <select
+                  value={year}
+                  onChange={(event) => {
+                    const nextYear = event.target.value;
+                    onYearChange(nextYear);
+                    onMonthChange(`${nextYear}-${monthPart}`);
+                  }}
+                  className="rounded-lg border border-[var(--eco-border)] bg-[var(--eco-surface)] px-3 py-2 text-sm font-medium text-[var(--eco-text)] shadow-xs focus:border-[var(--eco-primary)] focus:outline-none"
+                >
+                  {YEAR_OPTIONS.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
         </div>
 

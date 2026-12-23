@@ -4,7 +4,7 @@ import type {
   EmissionFactorReadRepository,
   TenantDailyMetricRecord,
   TenantDailyReadRepository,
-} from '../domain/ports.js';
+} from '../../shared/domain/ports.js';
 import { OverviewFinder } from './OverviewFinder.js';
 
 class InMemoryTenantDailyReadRepo implements TenantDailyReadRepository {

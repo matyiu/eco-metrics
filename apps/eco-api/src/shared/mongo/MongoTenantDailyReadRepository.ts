@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type {
   TenantDailyMetricRecord,
   TenantDailyReadRepository,
-} from '../../domain/ports.js';
+} from '../domain/ports.js';
 import { MongoClientProvider } from './MongoClientProvider.js';
 
 export const TENANT_DAILY_COLLECTION = 'eco_tenant_daily_metrics';

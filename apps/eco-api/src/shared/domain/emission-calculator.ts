@@ -70,6 +70,12 @@ export function resolveEmissionFactor(
   };
 }
 
+export function calculatePrintingKgCo2e(bwPages: number, colorPages: number): number {
+  return round4(
+    (bwPages * PRINT_CO2E_G_PER_BW_PAGE + colorPages * PRINT_CO2E_G_PER_COLOR_PAGE) / 1000,
+  );
+}
+
 export function aggregateDailyEmissions(
   records: readonly TenantDailyMetricRecord[],
   factorMap: ReadonlyMap<string, EmissionFactor>,
@@ -132,6 +138,6 @@ export function aggregateDailyEmissions(
   };
 }
 
-function round4(value: number): number {
+export function round4(value: number): number {
   return Math.round(value * 10000) / 10000;
 }
