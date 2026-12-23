@@ -4,6 +4,7 @@
     { "path": "./packages/domain" },
     { "path": "./packages/event-stream" },
     { "path": "./apps/ingestion-gateway" },
+    { "path": "./apps/telemetry-processor" },
     { "path": "./apps/device-simulator" }
   ]
 }
