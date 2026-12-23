@@ -1,17 +1,17 @@
-import type {
-  EventStreamMessage,
-  EventStreamPort,
-  EventStreamReadOptions,
-  IngestionCachePort,
-  RateLimitResult,
-  TelemetryEvent,
-  TelemetryEventInput,
+import {
+  formatFiveMinuteWindow,
+  type EventStreamMessage,
+  type EventStreamPort,
+  type EventStreamReadOptions,
+  type IngestionCachePort,
+  type RateLimitResult,
+  type TelemetryEvent,
+  type TelemetryEventInput,
 } from '@eco-metrics/domain';
 import { describe, expect, it, vi } from 'vitest';
 import { IngestionGateway } from './IngestionGateway.js';
 import { IngestionMetrics } from './IngestionMetrics.js';
 import { buildServer } from './server.js';
-import { formatFiveMinuteWindow } from './window.js';
 
 class InMemoryIngestionCache implements IngestionCachePort {
   private readonly counts = new Map<string, number>();

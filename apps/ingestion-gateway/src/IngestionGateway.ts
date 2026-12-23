@@ -1,10 +1,10 @@
 import {
+  formatFiveMinuteWindow,
   parseTelemetryEvent,
   type EventStreamPort,
   type IngestionCachePort,
 } from '@eco-metrics/domain';
 import { IngestionMetrics } from './IngestionMetrics.js';
-import { formatFiveMinuteWindow } from './window.js';
 
 export interface IngestionLogger {
   warn(message: string): void;

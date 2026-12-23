@@ -34,3 +34,31 @@ export type {
   IngestionCachePort,
   RateLimitResult,
 } from './ports/ingestion-cache.port.js';
+
+export type { GeoIpPort } from './ports/geo-ip.port.js';
+
+export type {
+  DailyDelta,
+  DeviceMonthlyDelta,
+  EnergyDelta,
+  HotStoreBatchUpdate,
+  HotStorePort,
+  PrinterMonthlyDelta,
+  UserPrintMonthlyDelta,
+} from './ports/hot-store.port.js';
+
+export { formatFiveMinuteWindow } from './window.js';
+
+export {
+  DEFAULT_CPU_AVG_WATTS,
+  DEFAULT_INTERVAL_SECONDS,
+  DEFAULT_TENANT_COUNTRY_CODE,
+  calculateEnergyDelta,
+  countryFromLocale,
+  countryFromTimezone,
+  estimateDisplayWatts,
+  normalizePrinterName,
+  resolveCountryFromSignals,
+  type ComputedEnergyDelta,
+  type CountryResolutionResult,
+} from './telemetry-calculations.js';
