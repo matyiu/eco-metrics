@@ -27,7 +27,7 @@ describe('RedisStreamsEventStream (infra)', () => {
   it('publishes, reads via consumer group, and acknowledges a real event in redis-hot-store', async () => {
     const event: TelemetryEvent = {
       schemaVersion: '1.0',
-      eventTime: '2026-12-22T14:55:00.000Z',
+      eventTime: new Date('2026-12-22T14:55:00.000Z'),
       clientId: 'demo-tenant-01',
       device: {
         id: 'dev-0042',

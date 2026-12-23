@@ -1,4 +1,4 @@
-import type { TelemetryEvent } from '@eco-metrics/domain';
+import type { TelemetryEventInput } from '@eco-metrics/domain';
 import {
   buildFleet,
   COUNTRY_PROFILES,
@@ -40,7 +40,7 @@ export class FleetSimulator {
   private readonly printRatio: number;
   private readonly rng: () => number;
   private readonly fleet: readonly SimulatedDevice[];
-  private readonly recentValidEvents: TelemetryEvent[] = [];
+  private readonly recentValidEvents: TelemetryEventInput[] = [];
 
   constructor(options: FleetSimulatorOptions = {}) {
     this.clientId = options.clientId ?? 'demo-tenant-01';
@@ -103,7 +103,7 @@ export class FleetSimulator {
     device: SimulatedDevice,
     eventTime: string,
     isVpn: boolean,
-  ): TelemetryEvent {
+  ): TelemetryEventInput {
     const ipCountry = isVpn ? this.pickOtherCountry(device.country) : device.country;
     const publicIp = this.generateIp(ipCountry);
 
@@ -208,7 +208,7 @@ export class FleetSimulator {
     return `${prefix}.${host}`;
   }
 
-  private rememberValidEvent(event: TelemetryEvent): void {
+  private rememberValidEvent(event: TelemetryEventInput): void {
     this.recentValidEvents.push(event);
     if (this.recentValidEvents.length > this.fleet.length) {
       this.recentValidEvents.shift();

@@ -10,7 +10,7 @@
     "ioredis": "^6.2.0"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && mkdir -p dist/redis && cp src/redis/token-bucket.lua dist/redis/token-bucket.lua",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/index.js"
   },

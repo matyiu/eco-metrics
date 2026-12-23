@@ -1,4 +1,4 @@
-import { parseTelemetryEvent, type TelemetryEvent } from '@eco-metrics/domain';
+import { parseTelemetryEvent, type TelemetryEventInput } from '@eco-metrics/domain';
 import { describe, expect, it } from 'vitest';
 import { COUNTRY_PROFILES } from './fleet-profiles.js';
 import { FleetSimulator } from './FleetSimulator.js';
@@ -50,7 +50,7 @@ describe('FleetSimulator', () => {
       if (!parsed.ok) continue;
 
       const event = parsed.data;
-      expect(event.eventTime).toBe('2026-12-23T15:00:00.000Z');
+      expect(event.eventTime).toEqual(new Date('2026-12-23T15:00:00.000Z'));
       expect(event.activity!.activeSeconds + event.activity!.afkSeconds).toBe(300);
 
       const watts = event.hardware!.cpu!.powerWatts!;
@@ -108,7 +108,7 @@ describe('FleetSimulator', () => {
       [...firstBatch, ...secondBatch]
         .filter((e) => e.kind === 'valid')
         .map((e) => {
-          const event = e.payload as TelemetryEvent;
+          const event = e.payload as TelemetryEventInput;
           return `${event.device.id}:${event.eventTime}`;
         }),
     );
@@ -119,7 +119,7 @@ describe('FleetSimulator', () => {
       const parsed = parseTelemetryEvent(dup.payload);
       expect(parsed.ok).toBe(true);
       if (parsed.ok) {
-        expect(allValidKeys.has(`${parsed.data.device.id}:${parsed.data.eventTime}`)).toBe(true);
+        expect(allValidKeys.has(`${parsed.data.device.id}:${parsed.data.eventTime.toISOString()}`)).toBe(true);
       }
     }
   });

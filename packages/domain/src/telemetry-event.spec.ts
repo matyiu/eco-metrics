@@ -51,7 +51,10 @@ describe('TelemetryEventSchema', () => {
     const result = parseTelemetryEvent(validFullEvent);
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.data).toEqual(validFullEvent);
+      expect(result.data).toEqual({
+        ...validFullEvent,
+        eventTime: new Date(validFullEvent.eventTime),
+      });
     }
   });
 

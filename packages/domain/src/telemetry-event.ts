@@ -60,7 +60,7 @@ export const DeviceIdentitySchema = z.object({
  */
 export const TelemetryEventSchema = z.object({
   schemaVersion: z.literal('1.0').optional().default('1.0'),
-  eventTime: z.iso.datetime({ offset: false }),
+  eventTime: z.iso.datetime({ offset: false }).transform((value) => new Date(value)),
   clientId: z.string().min(1),
   device: DeviceIdentitySchema,
   locationSignals: LocationSignalsSchema.optional(),
@@ -82,7 +82,7 @@ export type TelemetryEventInput = z.input<typeof TelemetryEventSchema>;
 
 export type TelemetryEventParseResult =
   | { ok: true; data: TelemetryEvent }
-  | { ok: false; error: z.ZodError<TelemetryEventInput> };
+  | { ok: false; error: z.ZodError<TelemetryEvent> };
 
 /**
  * Non-throwing validation helper for IngestionGateway and stream consumers.

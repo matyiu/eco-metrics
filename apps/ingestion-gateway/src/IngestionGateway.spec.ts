@@ -5,6 +5,7 @@ import type {
   IngestionCachePort,
   RateLimitResult,
   TelemetryEvent,
+  TelemetryEventInput,
 } from '@eco-metrics/domain';
 import { describe, expect, it, vi } from 'vitest';
 import { IngestionGateway } from './IngestionGateway.js';
@@ -66,7 +67,7 @@ class InMemoryEventStream implements EventStreamPort {
   async close(): Promise<void> {}
 }
 
-function makeEvent(overrides: Partial<TelemetryEvent> = {}): TelemetryEvent {
+function makeEvent(overrides: Partial<TelemetryEventInput> = {}): TelemetryEventInput {
   return {
     schemaVersion: '1.0',
     eventTime: '2026-12-23T14:57:30.000Z',
@@ -102,10 +103,10 @@ function createHarness(maxPerDevice = 12) {
 }
 
 describe('formatFiveMinuteWindow', () => {
-  it('floors UTC timestamps to 5-minute YYYYMMDDHHmm buckets', () => {
-    expect(formatFiveMinuteWindow('2026-12-23T14:57:30.000Z')).toBe('202612231455');
-    expect(formatFiveMinuteWindow('2026-12-23T00:04:59.999Z')).toBe('202612230000');
-    expect(formatFiveMinuteWindow('2026-12-23T09:10:00.000Z')).toBe('202612230910');
+  it('floors UTC Date timestamps to 5-minute YYYYMMDDHHmm buckets', () => {
+    expect(formatFiveMinuteWindow(new Date('2026-12-23T14:57:30.000Z'))).toBe('202612231455');
+    expect(formatFiveMinuteWindow(new Date('2026-12-23T00:04:59.999Z'))).toBe('202612230000');
+    expect(formatFiveMinuteWindow(new Date('2026-12-23T09:10:00.000Z'))).toBe('202612230910');
   });
 });
 
@@ -118,7 +119,10 @@ describe('IngestionGateway', () => {
 
     expect(result.outcome).toBe('accepted');
     expect(eventStream.published).toHaveLength(1);
-    expect(eventStream.published[0]).toEqual(event);
+    expect(eventStream.published[0]).toEqual({
+      ...event,
+      eventTime: new Date(event.eventTime),
+    });
     expect(cache.getDedupeEntry('dev-0042', '202612231455')).toEqual({
       value: '1',
       ttlSeconds: 7200,
