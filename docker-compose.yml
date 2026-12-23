@@ -31,9 +31,25 @@ services:
     networks:
       - eco-network
 
+  primary-db:
+    image: mongo:9.0
+    container_name: eco-primary-db
+    ports:
+      - "${PRIMARY_DB_PORT:-27017}:27017"
+    volumes:
+      - primary-db-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - eco-network
+
 volumes:
   redis-ingestion-cache-data:
   redis-hot-store-data:
+  primary-db-data:
 
 networks:
   eco-network:

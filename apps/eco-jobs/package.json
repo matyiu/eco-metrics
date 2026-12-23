@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@eco-metrics/domain": "workspace:*"
+    "@eco-metrics/domain": "workspace:*",
+    "ioredis": "^6.2.0",
+    "mongodb": "^8.0.0"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
