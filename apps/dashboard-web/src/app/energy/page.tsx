@@ -14,6 +14,7 @@ import {
 } from '@/modules/energy/infrastructure/metric-preference';
 import { DailyEnergyChart } from '@/modules/energy/ui/DailyEnergyChart';
 import { EnergyKpiGrid } from '@/modules/energy/ui/EnergyKpiGrid';
+import { EnergyRankingsSection } from '@/modules/energy/ui/EnergyRankingsSection';
 import { MetricModeSwitch } from '@/modules/energy/ui/MetricModeSwitch';
 import { ContextualBanner } from '@/modules/overview/ui/ContextualBanner';
 
@@ -112,6 +113,13 @@ export default function EnergyPage() {
         mode={metricMode}
         series={summary?.dailySeries ?? []}
         loading={loading}
+      />
+
+      <EnergyRankingsSection
+        baseUrl={ECO_API_URL}
+        clientId={DEFAULT_TENANT_ID}
+        month={month}
+        mode={metricMode}
       />
     </AppShell>
   );
