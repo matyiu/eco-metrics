@@ -3,9 +3,13 @@
   "compilerOptions": {
     "rootDir": "src",
     "outDir": "dist",
-    "composite": true
+    "composite": true,
+    "types": ["node"]
   },
-  "references": [{ "path": "../../packages/domain" }],
+  "references": [
+    { "path": "../../packages/domain" },
+    { "path": "../../packages/event-stream" }
+  ],
   "include": ["src/**/*.ts"],
   "exclude": ["src/**/*.spec.ts", "dist"]
 }
