@@ -13,6 +13,7 @@ import {
   writeMetricPreference,
 } from '@/modules/energy/infrastructure/metric-preference';
 import { DailyEnergyChart } from '@/modules/energy/ui/DailyEnergyChart';
+import { DeviceDetailModal } from '@/modules/energy/ui/DeviceDetailModal';
 import { EnergyKpiGrid } from '@/modules/energy/ui/EnergyKpiGrid';
 import { EnergyRankingsSection } from '@/modules/energy/ui/EnergyRankingsSection';
 import { MetricModeSwitch } from '@/modules/energy/ui/MetricModeSwitch';
@@ -30,6 +31,7 @@ export default function EnergyPage() {
   const [summary, setSummary] = useState<EnergySummaryResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
 
   useEffect(() => {
     setMetricMode(readMetricPreference());
@@ -120,6 +122,15 @@ export default function EnergyPage() {
         clientId={DEFAULT_TENANT_ID}
         month={month}
         mode={metricMode}
+        onSelectDevice={setSelectedDeviceId}
+      />
+
+      <DeviceDetailModal
+        baseUrl={ECO_API_URL}
+        clientId={DEFAULT_TENANT_ID}
+        month={month}
+        deviceId={selectedDeviceId}
+        onClose={() => setSelectedDeviceId(null)}
       />
     </AppShell>
   );

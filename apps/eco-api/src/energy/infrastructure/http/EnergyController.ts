@@ -1,7 +1,11 @@
-import { BadRequestException, Controller, Get, Headers, Query } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Headers, Param, Query } from '@nestjs/common';
 import { formatUtcMonth } from '@eco-metrics/domain';
 import { z } from 'zod';
 import { PaginationQuerySchema } from '../../../shared/domain/pagination.js';
+import {
+  DeviceDetailFinder,
+  type DeviceDetailResponse,
+} from '../../application/DeviceDetailFinder.js';
 import {
   ENERGY_RANKING_SORT_BY,
   EnergyRankingsFinder,
@@ -30,6 +34,7 @@ export class EnergyController {
   constructor(
     private readonly summaryFinder: EnergySummaryFinder,
     private readonly rankingsFinder: EnergyRankingsFinder,
+    private readonly deviceDetailFinder: DeviceDetailFinder,
   ) {}
 
   @Get('energy/summary')
@@ -78,5 +83,23 @@ export class EnergyController {
       page: parsed.data.page,
       limit: parsed.data.limit,
     });
+  }
+
+  @Get('devices/:deviceId')
+  async getDeviceDetail(
+    @Param('deviceId') deviceId: string,
+    @Headers('x-client-id') clientIdHeader?: string,
+    @Query('month') monthQuery?: string,
+  ): Promise<DeviceDetailResponse> {
+    const parsed = SummaryQuerySchema.safeParse({ month: monthQuery });
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.issues[0]?.message ?? 'Invalid query parameters');
+    }
+
+    const month = parsed.data.month ?? formatUtcMonth(new Date());
+    const clientId =
+      clientIdHeader?.trim() || process.env['DEFAULT_CLIENT_ID'] || 'demo-tenant-01';
+
+    return this.deviceDetailFinder.find({ clientId, month, deviceId });
   }
 }
