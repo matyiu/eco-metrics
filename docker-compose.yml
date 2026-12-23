@@ -1,0 +1,7 @@
+services: {}
+
+volumes: {}
+
+networks:
+  eco-network:
+    driver: bridge
