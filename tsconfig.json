@@ -6,6 +6,7 @@
     { "path": "./apps/ingestion-gateway" },
     { "path": "./apps/telemetry-processor" },
     { "path": "./apps/eco-jobs" },
-    { "path": "./apps/device-simulator" }
+    { "path": "./apps/device-simulator" },
+    { "path": "./apps/eco-api" }
   ]
 }

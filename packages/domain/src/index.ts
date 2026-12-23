@@ -59,6 +59,8 @@ export type {
 } from './ports/primary-db.port.js';
 
 export {
+  PRINT_CO2E_G_PER_BW_PAGE,
+  PRINT_CO2E_G_PER_COLOR_PAGE,
   STATIC_EMISSION_FACTORS,
   STATIC_EMISSION_FACTOR_SOURCE,
   buildStaticEmissionFactorSeed,

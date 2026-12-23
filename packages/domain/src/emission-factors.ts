@@ -17,6 +17,13 @@ export interface StaticEmissionFactorEntry {
 
 export const STATIC_EMISSION_FACTOR_SOURCE = 'static-seed-ember-owid';
 
+/**
+ * Standard A4 80 g/m² printing conversion factors (gCO₂e per page).
+ * Defined in `Definición de producto.md`.
+ */
+export const PRINT_CO2E_G_PER_BW_PAGE = 4.5;
+export const PRINT_CO2E_G_PER_COLOR_PAGE = 7.0;
+
 export const STATIC_EMISSION_FACTORS: readonly StaticEmissionFactorEntry[] = [
   { countryCode: 'ES', gCo2ePerKwh: 155, mgRadioactivePerKwh: 0.42 },
   { countryCode: 'FR', gCo2ePerKwh: 56, mgRadioactivePerKwh: 1.48 },

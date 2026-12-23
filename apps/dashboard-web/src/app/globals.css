@@ -1,0 +1,20 @@
+@import "tailwindcss";
+
+:root {
+  --eco-bg: #f6f8f7;
+  --eco-surface: #ffffff;
+  --eco-surface-muted: #eff4f1;
+  --eco-border: #dce5df;
+  --eco-text: #16241d;
+  --eco-text-muted: #52665b;
+  --eco-primary: #147a52;
+  --eco-primary-soft: #e6f5ee;
+  --eco-amber: #b4690e;
+  --eco-amber-soft: #fef5e7;
+}
+
+body {
+  background-color: var(--eco-bg);
+  color: var(--eco-text);
+  font-feature-settings: "tnum" on, "lnum" on;
+}
