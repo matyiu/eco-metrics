@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -18,20 +19,26 @@ import (
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/domain"
 )
 
+// LifecycleWatcher observes OS sleep/wake and termination signals and emits them onto out.
+type LifecycleWatcher interface {
+	Run(ctx context.Context, out chan<- domain.LifecycleSignal) error
+}
+
 // BootstrapOptions configures AgentBootstrap dependencies for runtime and tests.
 type BootstrapOptions struct {
-	PrivilegeMode  domain.PrivilegeMode
-	Paths          *outbox.Paths
-	LookupEnv      func(string) (string, bool)
-	ReadHardware   func() domain.HardwareProfile
-	ReadSMBIOS     func() (string, error)
-	ReadMachineID  func() (string, error)
-	Sensors        domain.SensorSuite
-	Sender         domain.TelemetrySender
-	TickInterval   time.Duration
-	WindowInterval time.Duration
-	Logger         *slog.Logger
-	Verbose        bool
+	PrivilegeMode    domain.PrivilegeMode
+	Paths            *outbox.Paths
+	LookupEnv        func(string) (string, bool)
+	ReadHardware     func() domain.HardwareProfile
+	ReadSMBIOS       func() (string, error)
+	ReadMachineID    func() (string, error)
+	Sensors          domain.SensorSuite
+	Sender           domain.TelemetrySender
+	LifecycleWatcher LifecycleWatcher
+	TickInterval     time.Duration
+	WindowInterval   time.Duration
+	Logger           *slog.Logger
+	Verbose          bool
 }
 
 // AgentBootstrap is the Composition Root for UC-01 foreground startup.
@@ -82,6 +89,11 @@ func NewAgentBootstrap(opts BootstrapOptions) *AgentBootstrap {
 	}
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
+	}
+	if opts.LifecycleWatcher == nil {
+		opts.LifecycleWatcher = linux.NewLifecycleWatcher(linux.LifecycleWatcherOptions{
+			Logger: opts.Logger,
+		})
 	}
 
 	b := &AgentBootstrap{opts: opts}
@@ -212,8 +224,55 @@ func (b *AgentBootstrap) Start(ctx context.Context) error {
 		senderDone <- bgSender.Run(senderCtx)
 	}()
 
+	watcherSignals := make(chan domain.LifecycleSignal, 8)
+	watcherCtx, cancelWatcher := context.WithCancel(context.Background())
+	watcherDone := make(chan error, 1)
+	watcherStopCh := make(chan struct{})
+	var watcherStopOnce sync.Once
+	go func() {
+		defer close(watcherDone)
+		_ = b.opts.LifecycleWatcher.Run(watcherCtx, watcherSignals)
+	}()
+	forwardDone := make(chan struct{})
+	go func() {
+		defer close(forwardDone)
+		for {
+			select {
+			case <-watcherCtx.Done():
+				return
+			case sig := <-watcherSignals:
+				switch sig {
+				case domain.SignalSleep:
+					control.SetState(domain.StateSuspended)
+					select {
+					case lifecycleCh <- domain.SignalSleep:
+					default:
+					}
+				case domain.SignalWake:
+					if control.State() == domain.StateSuspended {
+						control.SetState(domain.StateRunning)
+					}
+					select {
+					case lifecycleCh <- domain.SignalWake:
+					default:
+					}
+				case domain.SignalStop:
+					select {
+					case lifecycleCh <- domain.SignalStop:
+					default:
+					}
+					watcherStopOnce.Do(func() { close(watcherStopCh) })
+					return
+				}
+			}
+		}
+	}()
+
 	ipcServer := ipc.NewServer(paths.IPCSocket, b.opts.PrivilegeMode, control, logger)
 	if err := ipcServer.Listen(); err != nil {
+		cancelWatcher()
+		<-watcherDone
+		<-forwardDone
 		cancelCollector()
 		cancelSender()
 		<-collectorDone
@@ -252,7 +311,12 @@ func (b *AgentBootstrap) Start(ctx context.Context) error {
 		reason = ctx.Err()
 	case <-control.StopChan():
 		reason = "ipc stop"
+	case <-watcherStopCh:
+		reason = "lifecycle watcher stop"
 	case serveErr := <-ipcDone:
+		cancelWatcher()
+		<-watcherDone
+		<-forwardDone
 		cancelCollector()
 		cancelSender()
 		<-collectorDone
@@ -268,6 +332,18 @@ func (b *AgentBootstrap) Start(ctx context.Context) error {
 	b.state.Store(domain.StateStopping)
 	control.SetState(domain.StateStopping)
 	logger.Info("ecometrics-agent stopping", "reason", reason)
+
+	cancelWatcher()
+	select {
+	case <-watcherDone:
+	case <-time.After(3 * time.Second):
+		logger.Warn("timed out waiting for lifecycle watcher shutdown")
+	}
+	select {
+	case <-forwardDone:
+	case <-time.After(1 * time.Second):
+		logger.Warn("timed out waiting for lifecycle forwarder shutdown")
+	}
 
 	cancelCollector()
 	cancelSender()

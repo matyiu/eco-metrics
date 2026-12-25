@@ -191,7 +191,7 @@ func (c *AgentControl) TriggerSync() bool {
 // SetPaused toggles between RUNNING and PAUSED (UC-08).
 func (c *AgentControl) SetPaused(paused bool) (domain.AgentLifecycleState, error) {
 	c.mu.Lock()
-	if c.state == domain.StateStopping || c.state == domain.StateStopped {
+	if c.state == domain.StateStopping || c.state == domain.StateStopped || c.state == domain.StateSuspended {
 		st := c.state
 		c.mu.Unlock()
 		return st, fmt.Errorf("cannot change pause state while agent is %s", st)
@@ -207,9 +207,13 @@ func (c *AgentControl) SetPaused(paused bool) (domain.AgentLifecycleState, error
 	c.mu.Unlock()
 
 	if lifecycleCh != nil {
+		timer := time.NewTimer(2 * time.Second)
+		defer timer.Stop()
 		select {
 		case lifecycleCh <- sig:
 		case <-c.stopCh:
+		case <-timer.C:
+			c.logger.Warn("timed out forwarding pause signal to collector", "signal", sig)
 		}
 	}
 

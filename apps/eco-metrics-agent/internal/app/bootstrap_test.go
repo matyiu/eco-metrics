@@ -351,3 +351,121 @@ func TestAgentBootstrapDrainsOutboxAndManualSyncUpdatesLastSync(t *testing.T) {
 		t.Fatalf("expected clean exit after IPC Stop, got: %v", err)
 	}
 }
+
+type fakeLifecycleWatcher struct {
+	ch chan domain.LifecycleSignal
+}
+
+func (f *fakeLifecycleWatcher) Run(ctx context.Context, out chan<- domain.LifecycleSignal) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case sig := <-f.ch:
+			select {
+			case out <- sig:
+			case <-ctx.Done():
+				return nil
+			}
+		}
+	}
+}
+
+func TestAgentBootstrapLifecycleSleepWakeAndStop(t *testing.T) {
+	dir := t.TempDir()
+	paths := outbox.Paths{
+		ConfigFile:   filepath.Join(dir, "config.json"),
+		DeviceIDFile: filepath.Join(dir, "device_id"),
+		OutboxDB:     filepath.Join(dir, "outbox.db"),
+		IPCSocket:    filepath.Join(dir, "agent.sock"),
+	}
+
+	store := outbox.NewConfigStore(paths.ConfigFile)
+	if err := store.Save(domain.DefaultAgentConfig()); err != nil {
+		t.Fatalf("seed config: %v", err)
+	}
+
+	watcher := &fakeLifecycleWatcher{ch: make(chan domain.LifecycleSignal, 8)}
+	b := NewAgentBootstrap(BootstrapOptions{
+		PrivilegeMode:    domain.PrivilegeUnprivilegedFallback,
+		Paths:            &paths,
+		ReadHardware:     func() domain.HardwareProfile { return domain.HardwareProfile{CPUModel: "Ryzen 7"} },
+		ReadSMBIOS:       func() (string, error) { return "", errors.New("denied") },
+		ReadMachineID:    func() (string, error) { return "machine-lifecycle", nil },
+		Sender:           newFakeSender(func(int, string, domain.TelemetryEvent) domain.SendResult { return domain.SendResult{Outcome: domain.SendRetryableError, StatusCode: 503} }),
+		LifecycleWatcher: watcher,
+		TickInterval:     20 * time.Millisecond,
+		WindowInterval:   40 * time.Millisecond,
+	})
+
+	done := make(chan error, 1)
+	go func() {
+		done <- b.Start(context.Background())
+	}()
+
+	waitUntil(t, 2*time.Second, func() bool { return b.State() == domain.StateRunning })
+	client := ipc.NewClient(paths.IPCSocket, 2*time.Second)
+	ctx := context.Background()
+
+	// Wait until at least one event is frozen into bbolt outbox.db.
+	waitUntil(t, 2*time.Second, func() bool {
+		st, err := client.Status(ctx)
+		return err == nil && st.PendingCount >= 1
+	})
+	beforeSleep, err := client.Status(ctx)
+	if err != nil {
+		t.Fatalf("IPC Status before sleep: %v", err)
+	}
+
+	// Simulate PrepareForSleep(true) -> SUSPENDED.
+	watcher.ch <- domain.SignalSleep
+	waitUntil(t, 2*time.Second, func() bool {
+		st, err := client.Status(ctx)
+		return err == nil && st.State == domain.StateSuspended
+	})
+
+	// Pause must be rejected while SUSPENDED so it cannot clobber sleep state.
+	if _, err := client.SetPaused(ctx, true); err == nil {
+		t.Fatal("expected SetPaused to fail while SUSPENDED")
+	}
+
+	// Simulate PrepareForSleep(false) -> RUNNING.
+	watcher.ch <- domain.SignalWake
+	waitUntil(t, 2*time.Second, func() bool {
+		st, err := client.Status(ctx)
+		return err == nil && st.State == domain.StateRunning
+	})
+
+	// Pause and Resume round-trip via IPC (UC-08).
+	if resp, err := client.SetPaused(ctx, true); err != nil || resp.State != domain.StatePaused {
+		t.Fatalf("expected PAUSED, got %+v err=%v", resp, err)
+	}
+	if resp, err := client.SetPaused(ctx, false); err != nil || resp.State != domain.StateRunning {
+		t.Fatalf("expected RUNNING after resume, got %+v err=%v", resp, err)
+	}
+
+	// Trigger graceful stop via LifecycleWatcher (UC-05).
+	watcher.ch <- domain.SignalStop
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("expected clean exit after watcher SignalStop, got: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for clean exit after watcher SignalStop")
+	}
+
+	// Verify bbolt outbox.db reopens cleanly with previously frozen events preserved.
+	reopened, err := outbox.OpenBoltOutboxQueue(paths.OutboxDB, outbox.DefaultMaxOutboxCapacity)
+	if err != nil {
+		t.Fatalf("reopen outbox.db: %v", err)
+	}
+	defer func() { _ = reopened.Close() }()
+	stats, err := reopened.Stats()
+	if err != nil {
+		t.Fatalf("reopened outbox stats: %v", err)
+	}
+	if stats.PendingCount < beforeSleep.PendingCount {
+		t.Fatalf("expected >= %d preserved frozen events, got %d", beforeSleep.PendingCount, stats.PendingCount)
+	}
+}
