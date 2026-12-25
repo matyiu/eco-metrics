@@ -23,6 +23,10 @@ func main() {
 		os.Exit(runTray(args))
 	case "ui":
 		os.Exit(runUI(args))
+	case "install":
+		os.Exit(runInstall(args))
+	case "uninstall":
+		os.Exit(runUninstall(args))
 	case "version", "-v", "--version":
 		fmt.Println("ecometrics " + Version)
 	case "help", "-h", "--help":
@@ -43,8 +47,10 @@ Usage:
 Commands:
   tray     Run the lightweight SNI system tray icon (default)
   agent    Run the background telemetry daemon and HTTP/UDS IPC server
-  ui       Open the on-demand Status & Configuration window
-  version  Print the build version
+  ui        Open the on-demand Status & Configuration window
+  install   Transitional local-test installer (systemd service, group, autostart; requires sudo)
+  uninstall Remove files installed by "install" (--purge also deletes config/data; requires sudo)
+  version   Print the build version
   help     Show this help message
 
 Run "ecometrics <command> --help" for command-specific flags.
