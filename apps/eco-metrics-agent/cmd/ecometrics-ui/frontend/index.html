@@ -73,9 +73,57 @@
       </section>
 
       <section id="view-settings" class="view hidden">
-        <div class="card">
-          <p class="muted">Loading configuration...</p>
+        <div id="setup-callout" class="callout hidden">
+          <strong>Initial Setup Required</strong>
+          <p class="muted">Complete and save these values before telemetry collection starts. Saving will create <code>config.json</code> and attempt to start <code>ecometrics-agent</code> automatically.</p>
         </div>
+
+        <form id="config-form" class="card" novalidate>
+          <div class="row-between">
+            <h2>Configuration</h2>
+            <span id="config-path-hint" class="mono-hint"></span>
+          </div>
+
+          <div class="field">
+            <label for="cfg-gateway-url">Gateway URL</label>
+            <input id="cfg-gateway-url" name="gatewayUrl" type="url" placeholder="http://localhost:3001" required />
+            <span class="field-error" data-error-for="gatewayUrl"></span>
+          </div>
+
+          <div class="field">
+            <label for="cfg-client-id">Client / Tenant ID</label>
+            <input id="cfg-client-id" name="clientId" type="text" placeholder="demo-tenant-01" required />
+            <span class="field-error" data-error-for="clientId"></span>
+          </div>
+
+          <div class="form-row">
+            <div class="field">
+              <label for="cfg-afk">AFK Threshold (seconds)</label>
+              <input id="cfg-afk" name="afkThresholdSec" type="number" min="1" step="1" placeholder="300" required />
+              <span class="field-error" data-error-for="afkThresholdSec"></span>
+            </div>
+
+            <div class="field">
+              <label for="cfg-log-level">Log Level</label>
+              <select id="cfg-log-level" name="logLevel">
+                <option value="info">info</option>
+                <option value="debug">debug</option>
+              </select>
+              <span class="field-error" data-error-for="logLevel"></span>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="cfg-device-override">Device ID Override <span class="opt">(optional)</span></label>
+            <input id="cfg-device-override" name="deviceIdOverride" type="text" placeholder="Leave blank for automatic hardware SHA-256" />
+            <span class="field-error" data-error-for="deviceIdOverride"></span>
+          </div>
+
+          <div class="actions form-actions">
+            <button id="btn-save-config" class="btn btn-primary" type="submit">Save Configuration</button>
+            <button id="btn-reset-config" class="btn btn-ghost" type="button">Revert</button>
+          </div>
+        </form>
       </section>
     </main>
   </div>

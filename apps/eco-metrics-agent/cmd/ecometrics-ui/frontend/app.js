@@ -187,6 +187,114 @@ function wireStatusControls() {
   });
 }
 
+function clearFieldErrors() {
+  document.querySelectorAll(".field-error").forEach((el) => {
+    el.textContent = "";
+  });
+  document.querySelectorAll("#config-form input, #config-form select").forEach((el) => {
+    el.classList.remove("invalid");
+  });
+}
+
+function showFieldErrors(errors) {
+  clearFieldErrors();
+  if (!errors) return;
+  for (const [field, msg] of Object.entries(errors)) {
+    const errEl = document.querySelector(`[data-error-for="${field}"]`);
+    const inputEl = document.querySelector(`[name="${field}"]`);
+    if (errEl) errEl.textContent = msg;
+    if (inputEl) inputEl.classList.add("invalid");
+  }
+}
+
+function populateConfigForm(cfg) {
+  document.getElementById("cfg-gateway-url").value = cfg.gatewayUrl || "";
+  document.getElementById("cfg-client-id").value = cfg.clientId || "";
+  document.getElementById("cfg-afk").value = cfg.afkThresholdSec ?? 300;
+  document.getElementById("cfg-log-level").value = cfg.logLevel || "info";
+  document.getElementById("cfg-device-override").value = cfg.deviceIdOverride || "";
+}
+
+function updateFirstRunChrome() {
+  const statusTab = document.querySelector('.tab[data-tab="status"]');
+  statusTab.disabled = state.isFirstRun;
+  document.getElementById("setup-callout").classList.toggle("hidden", !state.isFirstRun);
+  document.getElementById("btn-save-config").textContent = state.isFirstRun
+    ? "Save & Start Agent"
+    : "Save Configuration";
+}
+
+async function loadConfig() {
+  const api = appApi();
+  if (!api) return;
+  const res = await api.GetConfig();
+  if (res.error) {
+    showBanner(`Config warning: ${res.error}`, "error");
+  }
+  populateConfigForm(res.config);
+}
+
+function wireConfigForm() {
+  document.getElementById("btn-reset-config").addEventListener("click", async () => {
+    clearFieldErrors();
+    await loadConfig();
+    showBanner("Configuration reverted.", "info");
+  });
+
+  document.getElementById("config-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    clearFieldErrors();
+
+    const rawAfk = document.getElementById("cfg-afk").value.trim();
+    const afk = Number.parseInt(rawAfk, 10);
+    const overrideRaw = document.getElementById("cfg-device-override").value.trim();
+
+    const payload = {
+      gatewayUrl: document.getElementById("cfg-gateway-url").value.trim(),
+      clientId: document.getElementById("cfg-client-id").value.trim(),
+      afkThresholdSec: Number.isNaN(afk) ? 0 : afk,
+      deviceIdOverride: overrideRaw === "" ? null : overrideRaw,
+      logLevel: document.getElementById("cfg-log-level").value,
+    };
+
+    const btn = document.getElementById("btn-save-config");
+    btn.disabled = true;
+    try {
+      const res = await appApi().SaveConfig(payload);
+      if (!res.saved) {
+        if (res.errors) showFieldErrors(res.errors);
+        showBanner(res.error || "Could not save configuration.", "error");
+        return;
+      }
+
+      populateConfigForm(res.config);
+      const wasFirstRun = state.isFirstRun;
+      state.isFirstRun = false;
+      updateFirstRunChrome();
+
+      if (wasFirstRun) {
+        if (res.agentStarted) {
+          showBanner("Configuration saved and ecometrics-agent started.", "success");
+        } else if (res.startError) {
+          showBanner(`Configuration saved, but could not start agent: ${res.startError}`, "info");
+        } else {
+          showBanner("Configuration saved.", "success");
+        }
+        switchTab("status");
+        setTimeout(refreshStatus, 600);
+      } else if (res.appliedLive) {
+        showBanner("Configuration saved and applied live to ecometrics-agent.", "success");
+      } else {
+        showBanner("Configuration saved to disk (daemon is currently stopped).", "info");
+      }
+    } catch (err) {
+      showBanner(`Save failed: ${err}`, "error");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
 async function init() {
   document.querySelectorAll(".tab").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -196,6 +304,7 @@ async function init() {
   });
 
   wireStatusControls();
+  wireConfigForm();
 
   const api = appApi();
   if (!api) return;
@@ -205,6 +314,10 @@ async function init() {
   state.isFirstRun = info.isFirstRun;
   state.privilegeMode = info.privilegeMode;
   document.getElementById("socket-hint").textContent = info.socketPath;
+  document.getElementById("config-path-hint").textContent = info.configPath;
+  updateFirstRunChrome();
+
+  await loadConfig();
 
   if (info.mode === "setup" || info.mode === "settings") {
     switchTab("settings");
