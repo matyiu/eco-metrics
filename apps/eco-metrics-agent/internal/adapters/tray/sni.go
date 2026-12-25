@@ -363,7 +363,7 @@ func stateLabel(state TrayState) string {
 	}
 }
 
-func buildMenuLayout(state TrayState) MenuItem {
+func menuItemsForState(state TrayState) []MenuItem {
 	reachable := state == TrayStateRunning || state == TrayStatePaused
 	pauseLabel := "Pause Sampling"
 	if state == TrayStatePaused {
@@ -374,40 +374,50 @@ func buildMenuLayout(state TrayState) MenuItem {
 		settingsLabel = "Complete Initial Setup..."
 	}
 
-	children := []MenuItem{
+	return []MenuItem{
 		{ID: menuIDStatus, Properties: map[string]dbus.Variant{
 			"label":   dbus.MakeVariant("Status: " + stateLabel(state)),
 			"enabled": dbus.MakeVariant(false),
-		}},
+			"visible": dbus.MakeVariant(true),
+		}, Children: []dbus.Variant{}},
 		separatorItem(menuIDSep1),
 		{ID: menuIDInspect, Properties: map[string]dbus.Variant{
 			"label":   dbus.MakeVariant("Inspect Status"),
 			"enabled": dbus.MakeVariant(true),
-		}},
+			"visible": dbus.MakeVariant(true),
+		}, Children: []dbus.Variant{}},
 		{ID: menuIDSettings, Properties: map[string]dbus.Variant{
 			"label":   dbus.MakeVariant(settingsLabel),
 			"enabled": dbus.MakeVariant(true),
-		}},
+			"visible": dbus.MakeVariant(true),
+		}, Children: []dbus.Variant{}},
 		separatorItem(menuIDSep2),
 		{ID: menuIDSync, Properties: map[string]dbus.Variant{
 			"label":   dbus.MakeVariant("Sync Now"),
 			"enabled": dbus.MakeVariant(reachable),
-		}},
+			"visible": dbus.MakeVariant(true),
+		}, Children: []dbus.Variant{}},
 		{ID: menuIDPause, Properties: map[string]dbus.Variant{
 			"label":   dbus.MakeVariant(pauseLabel),
 			"enabled": dbus.MakeVariant(reachable),
-		}},
+			"visible": dbus.MakeVariant(true),
+		}, Children: []dbus.Variant{}},
 		{ID: menuIDStop, Properties: map[string]dbus.Variant{
 			"label":   dbus.MakeVariant("Stop Agent"),
 			"enabled": dbus.MakeVariant(reachable),
-		}},
+			"visible": dbus.MakeVariant(true),
+		}, Children: []dbus.Variant{}},
 		separatorItem(menuIDSep3),
 		{ID: menuIDQuit, Properties: map[string]dbus.Variant{
 			"label":   dbus.MakeVariant("Quit Tray"),
 			"enabled": dbus.MakeVariant(true),
-		}},
+			"visible": dbus.MakeVariant(true),
+		}, Children: []dbus.Variant{}},
 	}
+}
 
+func buildMenuLayout(state TrayState) MenuItem {
+	children := menuItemsForState(state)
 	variants := make([]dbus.Variant, 0, len(children))
 	for _, ch := range children {
 		variants = append(variants, dbus.MakeVariant(ch))
@@ -424,8 +434,10 @@ func separatorItem(id int32) MenuItem {
 	return MenuItem{
 		ID: id,
 		Properties: map[string]dbus.Variant{
-			"type": dbus.MakeVariant("separator"),
+			"type":    dbus.MakeVariant("separator"),
+			"visible": dbus.MakeVariant(true),
 		},
+		Children: []dbus.Variant{},
 	}
 }
 
@@ -465,19 +477,88 @@ func (m *menuObject) GetLayout(parentID, _ int32, _ []string) (uint32, MenuItem,
 	m.tray.mu.RUnlock()
 
 	if parentID != 0 {
-		return rev, MenuItem{ID: parentID, Properties: map[string]dbus.Variant{}}, nil
+		for _, item := range menuItemsForState(state) {
+			if item.ID == parentID {
+				return rev, item, nil
+			}
+		}
+		return rev, MenuItem{ID: parentID, Properties: map[string]dbus.Variant{}, Children: []dbus.Variant{}}, nil
 	}
 	return rev, buildMenuLayout(state), nil
 }
 
-func (m *menuObject) GetGroupProperties(_ []int32, _ []string) ([]struct {
+func (m *menuObject) GetGroupProperties(ids []int32, propertyNames []string) ([]struct {
 	ID    int32
 	Props map[string]dbus.Variant
 }, *dbus.Error) {
-	return nil, nil
+	m.tray.mu.RLock()
+	state := m.tray.state
+	m.tray.mu.RUnlock()
+
+	wantAll := len(propertyNames) == 0
+	wanted := make(map[string]bool, len(propertyNames))
+	for _, name := range propertyNames {
+		wanted[name] = true
+	}
+
+	byID := make(map[int32]map[string]dbus.Variant)
+	byID[0] = map[string]dbus.Variant{"children-display": dbus.MakeVariant("submenu")}
+	for _, item := range menuItemsForState(state) {
+		byID[item.ID] = item.Properties
+	}
+
+	filterProps := func(src map[string]dbus.Variant) map[string]dbus.Variant {
+		out := make(map[string]dbus.Variant, len(src))
+		for k, v := range src {
+			if wantAll || wanted[k] {
+				out[k] = v
+			}
+		}
+		return out
+	}
+
+	result := make([]struct {
+		ID    int32
+		Props map[string]dbus.Variant
+	}, 0, len(ids))
+
+	if len(ids) == 0 {
+		for id, props := range byID {
+			result = append(result, struct {
+				ID    int32
+				Props map[string]dbus.Variant
+			}{ID: id, Props: filterProps(props)})
+		}
+		return result, nil
+	}
+
+	for _, id := range ids {
+		if props, ok := byID[id]; ok {
+			result = append(result, struct {
+				ID    int32
+				Props map[string]dbus.Variant
+			}{ID: id, Props: filterProps(props)})
+		}
+	}
+	return result, nil
 }
 
-func (m *menuObject) GetProperty(_ int32, _ string) (dbus.Variant, *dbus.Error) {
+func (m *menuObject) GetProperty(id int32, name string) (dbus.Variant, *dbus.Error) {
+	m.tray.mu.RLock()
+	state := m.tray.state
+	m.tray.mu.RUnlock()
+
+	if id == 0 && name == "children-display" {
+		return dbus.MakeVariant("submenu"), nil
+	}
+	for _, item := range menuItemsForState(state) {
+		if item.ID == id {
+			if v, ok := item.Properties[name]; ok {
+				return v, nil
+			}
+			break
+		}
+	}
 	return dbus.MakeVariant(""), nil
 }
 
@@ -489,5 +570,5 @@ func (m *menuObject) Event(id int32, eventID string, _ dbus.Variant, _ uint32) *
 }
 
 func (m *menuObject) AboutToShow(_ int32) (bool, *dbus.Error) {
-	return true, nil
+	return false, nil
 }

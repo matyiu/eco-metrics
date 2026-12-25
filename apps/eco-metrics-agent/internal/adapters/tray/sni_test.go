@@ -47,6 +47,43 @@ func TestBuildMenuLayout_StateDependentEnablement(t *testing.T) {
 	assertMenuItem(t, layoutSetup, menuIDSync, "Sync Now", false)
 }
 
+func TestMenuObject_GroupPropertiesAndVisibleChildren(t *testing.T) {
+	tr := &SNITray{state: TrayStateRunning, revision: 1}
+	menu := &menuObject{tray: tr}
+
+	_, layout, dbusErr := menu.GetLayout(0, -1, nil)
+	if dbusErr != nil {
+		t.Fatalf("GetLayout: %v", dbusErr)
+	}
+	for _, v := range layout.Children {
+		item := v.Value().(MenuItem)
+		if item.Children == nil {
+			t.Errorf("menu id %d has nil Children; dbusmenu hosts expect non-nil slice", item.ID)
+		}
+		if vis, ok := item.Properties["visible"].Value().(bool); !ok || !vis {
+			t.Errorf("menu id %d missing visible=true", item.ID)
+		}
+	}
+
+	props, dbusErr := menu.GetGroupProperties([]int32{menuIDInspect, menuIDSync}, []string{"label", "enabled"})
+	if dbusErr != nil {
+		t.Fatalf("GetGroupProperties: %v", dbusErr)
+	}
+	if len(props) != 2 {
+		t.Fatalf("expected 2 group property entries, got %d", len(props))
+	}
+
+	val, dbusErr := menu.GetProperty(menuIDInspect, "label")
+	if dbusErr != nil || val.Value().(string) != "Inspect Status" {
+		t.Fatalf("GetProperty(menuIDInspect, label) = %v, err=%v", val, dbusErr)
+	}
+
+	needUpdate, dbusErr := menu.AboutToShow(0)
+	if dbusErr != nil || needUpdate {
+		t.Fatalf("AboutToShow(0) = %v, err=%v (want false, nil)", needUpdate, dbusErr)
+	}
+}
+
 func assertMenuItem(t *testing.T, root MenuItem, id int32, wantLabel string, wantEnabled bool) {
 	t.Helper()
 	for _, v := range root.Children {
