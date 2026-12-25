@@ -42,3 +42,15 @@ func TestLinuxSensorSuite_IsolatesSensorFailures(t *testing.T) {
 		t.Fatalf("expected PRINT_CUPS UNAVAILABLE, got %+v", reading.SensorHealth["PRINT_CUPS"])
 	}
 }
+
+func TestExtractZoneinfoName(t *testing.T) {
+	if got := extractZoneinfoName("../usr/share/zoneinfo/Europe/Berlin"); got != "Europe/Berlin" {
+		t.Fatalf("expected Europe/Berlin, got %q", got)
+	}
+	if got := extractZoneinfoName("/usr/share/zoneinfo/Atlantic/Canary"); got != "Atlantic/Canary" {
+		t.Fatalf("expected Atlantic/Canary, got %q", got)
+	}
+	if got := extractZoneinfoName("/etc/something/else"); got != "" {
+		t.Fatalf("expected empty string, got %q", got)
+	}
+}

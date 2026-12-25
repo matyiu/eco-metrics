@@ -3,6 +3,7 @@ package linux
 import (
 	"context"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/domain"
@@ -50,7 +51,7 @@ func (s *LinuxSensorSuite) Sample(ctx context.Context, afkThresholdSec int, last
 		CPUPowerWatts: cpuWatts,
 		Displays:      displays,
 		PrintDeltas:   printDeltas,
-		Timezone:      now.Location().String(),
+		Timezone:      resolveSystemTimezone(now),
 		Locale:        locale,
 		SensorHealth: map[string]domain.SensorHealth{
 			"CPU_RAPL":    cpuHealth,
@@ -59,4 +60,30 @@ func (s *LinuxSensorSuite) Sample(ctx context.Context, afkThresholdSec int, last
 			"PRINT_CUPS":  printHealth,
 		},
 	}
+}
+
+func resolveSystemTimezone(now time.Time) string {
+	if tz := strings.TrimSpace(os.Getenv("TZ")); tz != "" && !strings.EqualFold(tz, "Local") {
+		return tz
+	}
+	if target, err := os.Readlink("/etc/localtime"); err == nil {
+		if tz := extractZoneinfoName(target); tz != "" {
+			return tz
+		}
+	}
+	if data, err := os.ReadFile("/etc/timezone"); err == nil {
+		if tz := strings.TrimSpace(string(data)); tz != "" {
+			return tz
+		}
+	}
+	return now.Location().String()
+}
+
+func extractZoneinfoName(symlinkTarget string) string {
+	const marker = "zoneinfo/"
+	idx := strings.Index(symlinkTarget, marker)
+	if idx < 0 {
+		return ""
+	}
+	return strings.TrimSpace(symlinkTarget[idx+len(marker):])
 }
