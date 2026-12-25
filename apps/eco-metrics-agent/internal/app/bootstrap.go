@@ -82,7 +82,7 @@ func NewAgentBootstrap(opts BootstrapOptions) *AgentBootstrap {
 		}
 	}
 	if opts.Sensors == nil {
-		opts.Sensors = linux.NewStubSensorSuite()
+		opts.Sensors = linux.NewLinuxSensorSuite()
 	}
 	if opts.Sender == nil {
 		opts.Sender = gateway.NewHTTPClient(gateway.DefaultHTTPTimeout)
