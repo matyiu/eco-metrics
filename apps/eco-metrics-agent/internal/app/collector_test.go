@@ -120,6 +120,7 @@ func TestCollector_FreezesPersistsAndSignalsNonBlocking(t *testing.T) {
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- col.Run(ctx) }()
 

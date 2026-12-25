@@ -117,11 +117,13 @@ func TestAgentBootstrapServesIPCAndHandlesStop(t *testing.T) {
 	}
 
 	b := NewAgentBootstrap(BootstrapOptions{
-		PrivilegeMode: domain.PrivilegeUnprivilegedFallback,
-		Paths:         &paths,
-		ReadHardware:  func() domain.HardwareProfile { return domain.HardwareProfile{CPUModel: "Ryzen 7"} },
-		ReadSMBIOS:    func() (string, error) { return "", errors.New("denied") },
-		ReadMachineID: func() (string, error) { return "machine-ipc", nil },
+		PrivilegeMode:  domain.PrivilegeUnprivilegedFallback,
+		Paths:          &paths,
+		ReadHardware:   func() domain.HardwareProfile { return domain.HardwareProfile{CPUModel: "Ryzen 7"} },
+		ReadSMBIOS:     func() (string, error) { return "", errors.New("denied") },
+		ReadMachineID:  func() (string, error) { return "machine-ipc", nil },
+		TickInterval:   20 * time.Millisecond,
+		WindowInterval: 40 * time.Millisecond,
 	})
 
 	done := make(chan error, 1)
@@ -140,12 +142,25 @@ func TestAgentBootstrapServesIPCAndHandlesStop(t *testing.T) {
 	client := ipc.NewClient(paths.IPCSocket, 2*time.Second)
 	ctx := context.Background()
 
-	st, err := client.Status(ctx)
-	if err != nil {
-		t.Fatalf("IPC Status: %v", err)
+	// Wait for Collector to freeze at least one event into bbolt outbox.db.
+	var st domain.AgentStatus
+	var err error
+	waitPending := time.Now().Add(2 * time.Second)
+	for time.Now().Before(waitPending) {
+		st, err = client.Status(ctx)
+		if err != nil {
+			t.Fatalf("IPC Status: %v", err)
+		}
+		if st.PendingCount >= 1 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
 	}
 	if st.State != domain.StateRunning {
 		t.Fatalf("expected RUNNING via IPC, got %s", st.State)
+	}
+	if st.PendingCount < 1 || st.OldestPendingAt == nil {
+		t.Fatalf("expected pendingCount >= 1 and oldestPendingAt set from bbolt outbox, got %+v", st)
 	}
 
 	newSec := 180

@@ -5,10 +5,13 @@ import (
 	"log/slog"
 	"maps"
 	"sync"
+	"time"
 
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/outbox"
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/domain"
 )
+
+const statusQueryTimeout = 5 * time.Second
 
 // AgentControl owns thread-safe runtime state exposed via IPCServer (UC-04, UC-06..UC-09).
 type AgentControl struct {
@@ -24,6 +27,8 @@ type AgentControl struct {
 	store        *outbox.ConfigStore
 	logger       *slog.Logger
 	syncNotifyCh chan struct{}
+	lifecycleCh  chan<- domain.LifecycleSignal
+	statusCh     chan<- chan domain.AgentStatus
 	stopCh       chan struct{}
 	stopOnce     sync.Once
 }
@@ -72,8 +77,45 @@ func (c *AgentControl) SetState(state domain.AgentLifecycleState) {
 	c.mu.Unlock()
 }
 
+// AttachCollector connects AgentControl to the single-owner Collector CSP loop channels.
+func (c *AgentControl) AttachCollector(lifecycleCh chan<- domain.LifecycleSignal, statusCh chan<- chan domain.AgentStatus) {
+	c.mu.Lock()
+	c.lifecycleCh = lifecycleCh
+	c.statusCh = statusCh
+	c.mu.Unlock()
+}
+
 // Status returns a read-only snapshot matching GET /v1/status (UC-06).
+// When attached to Collector, queries statusCh with a 5s timeout (short-circuiting immediately on shutdown).
 func (c *AgentControl) Status() domain.AgentStatus {
+	c.mu.RLock()
+	statusCh := c.statusCh
+	c.mu.RUnlock()
+
+	if statusCh != nil {
+		replyCh := make(chan domain.AgentStatus, 1)
+		timer := time.NewTimer(statusQueryTimeout)
+		defer timer.Stop()
+
+		select {
+		case statusCh <- replyCh:
+			select {
+			case snapshot := <-replyCh:
+				return snapshot
+			case <-c.stopCh:
+			case <-timer.C:
+				c.logger.Warn("timed out waiting for collector status reply; returning cached snapshot")
+			}
+		case <-c.stopCh:
+		case <-timer.C:
+			c.logger.Warn("timed out sending collector status query; returning cached snapshot")
+		}
+	}
+
+	return c.cachedStatus()
+}
+
+func (c *AgentControl) cachedStatus() domain.AgentStatus {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
@@ -139,26 +181,45 @@ func (c *AgentControl) TriggerSync() bool {
 // SetPaused toggles between RUNNING and PAUSED (UC-08).
 func (c *AgentControl) SetPaused(paused bool) (domain.AgentLifecycleState, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-
 	if c.state == domain.StateStopping || c.state == domain.StateStopped {
-		return c.state, fmt.Errorf("cannot change pause state while agent is %s", c.state)
+		st := c.state
+		c.mu.Unlock()
+		return st, fmt.Errorf("cannot change pause state while agent is %s", st)
 	}
+	sig := domain.SignalResume
+	nextState := domain.StateRunning
 	if paused {
-		c.state = domain.StatePaused
-	} else {
-		c.state = domain.StateRunning
+		sig = domain.SignalPause
+		nextState = domain.StatePaused
 	}
-	c.logger.Info("agent pause state updated via IPC", "state", c.state)
-	return c.state, nil
+	c.state = nextState
+	lifecycleCh := c.lifecycleCh
+	c.mu.Unlock()
+
+	if lifecycleCh != nil {
+		select {
+		case lifecycleCh <- sig:
+		case <-c.stopCh:
+		}
+	}
+
+	c.logger.Info("agent pause state updated via IPC", "state", nextState)
+	return nextState, nil
 }
 
-// RequestStop marks the agent STOPPING and closes StopChan once (UC-09).
+// RequestStop marks the agent STOPPING, sends SignalStop to Collector, and closes StopChan once (UC-09).
 func (c *AgentControl) RequestStop() {
 	c.stopOnce.Do(func() {
 		c.mu.Lock()
 		c.state = domain.StateStopping
+		lifecycleCh := c.lifecycleCh
 		c.mu.Unlock()
+		if lifecycleCh != nil {
+			select {
+			case lifecycleCh <- domain.SignalStop:
+			default:
+			}
+		}
 		c.logger.Info("graceful stop requested via IPC")
 		close(c.stopCh)
 	})

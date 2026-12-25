@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -17,14 +19,17 @@ import (
 
 // BootstrapOptions configures AgentBootstrap dependencies for runtime and tests.
 type BootstrapOptions struct {
-	PrivilegeMode domain.PrivilegeMode
-	Paths         *outbox.Paths
-	LookupEnv     func(string) (string, bool)
-	ReadHardware  func() domain.HardwareProfile
-	ReadSMBIOS    func() (string, error)
-	ReadMachineID func() (string, error)
-	Logger        *slog.Logger
-	Verbose       bool
+	PrivilegeMode  domain.PrivilegeMode
+	Paths          *outbox.Paths
+	LookupEnv      func(string) (string, bool)
+	ReadHardware   func() domain.HardwareProfile
+	ReadSMBIOS     func() (string, error)
+	ReadMachineID  func() (string, error)
+	Sensors        domain.SensorSuite
+	TickInterval   time.Duration
+	WindowInterval time.Duration
+	Logger         *slog.Logger
+	Verbose        bool
 }
 
 // AgentBootstrap is the Composition Root for UC-01 foreground startup.
@@ -66,6 +71,9 @@ func NewAgentBootstrap(opts BootstrapOptions) *AgentBootstrap {
 		opts.ReadMachineID = func() (string, error) {
 			return linux.ReadMachineID(linux.DefaultMachineIDPath)
 		}
+	}
+	if opts.Sensors == nil {
+		opts.Sensors = linux.NewStubSensorSuite()
 	}
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
@@ -140,9 +148,52 @@ func (b *AgentBootstrap) Start(ctx context.Context) error {
 	b.identity = identity
 	b.hardware = b.opts.ReadHardware()
 
+	outboxQueue, err := outbox.OpenBoltOutboxQueue(paths.OutboxDB, outbox.DefaultMaxOutboxCapacity)
+	if err != nil {
+		b.state.Store(domain.StateStopped)
+		return fmt.Errorf("open outbox queue: %w", err)
+	}
+
+	windowInterval := b.resolveWindowInterval()
+	tickInterval := b.opts.TickInterval
+	if tickInterval <= 0 {
+		tickInterval = DefaultTickInterval
+	}
+	if tickInterval > windowInterval {
+		tickInterval = windowInterval
+	}
+
 	control := NewAgentControl(cfg, b.opts.PrivilegeMode, store, logger)
+	lifecycleCh := make(chan domain.LifecycleSignal, 8)
+	statusCh := make(chan chan domain.AgentStatus, 8)
+	control.AttachCollector(lifecycleCh, statusCh)
+
+	collector := NewCollector(CollectorOptions{
+		Sensors:        b.opts.Sensors,
+		Outbox:         outboxQueue,
+		Identity:       identity,
+		Hardware:       b.hardware,
+		ConfigFn:       control.Config,
+		PrivilegeMode:  b.opts.PrivilegeMode,
+		TickInterval:   tickInterval,
+		WindowInterval: windowInterval,
+		LifecycleCh:    lifecycleCh,
+		StatusCh:       statusCh,
+		SyncNotifyCh:   control.syncNotifyCh,
+		Logger:         logger,
+	})
+
+	collectorCtx, cancelCollector := context.WithCancel(context.Background())
+	collectorDone := make(chan error, 1)
+	go func() {
+		collectorDone <- collector.Run(collectorCtx)
+	}()
+
 	ipcServer := ipc.NewServer(paths.IPCSocket, b.opts.PrivilegeMode, control, logger)
 	if err := ipcServer.Listen(); err != nil {
+		cancelCollector()
+		<-collectorDone
+		_ = outboxQueue.Close()
 		b.state.Store(domain.StateStopped)
 		return fmt.Errorf("start ipc server: %w", err)
 	}
@@ -162,8 +213,11 @@ func (b *AgentBootstrap) Start(ctx context.Context) error {
 		"gatewayUrl", cfg.GatewayURL,
 		"clientId", cfg.ClientID,
 		"logLevel", cfg.LogLevel,
+		"tickInterval", tickInterval.String(),
+		"windowInterval", windowInterval.String(),
 		"configPath", paths.ConfigFile,
 		"deviceIdPath", paths.DeviceIDFile,
+		"outboxDbPath", paths.OutboxDB,
 		"ipcSocket", paths.IPCSocket,
 	)
 
@@ -174,6 +228,9 @@ func (b *AgentBootstrap) Start(ctx context.Context) error {
 	case <-control.StopChan():
 		reason = "ipc stop"
 	case serveErr := <-ipcDone:
+		cancelCollector()
+		<-collectorDone
+		_ = outboxQueue.Close()
 		if serveErr != nil {
 			b.state.Store(domain.StateStopped)
 			return fmt.Errorf("ipc server exited unexpectedly: %w", serveErr)
@@ -184,6 +241,17 @@ func (b *AgentBootstrap) Start(ctx context.Context) error {
 	b.state.Store(domain.StateStopping)
 	control.SetState(domain.StateStopping)
 	logger.Info("ecometrics-agent stopping", "reason", reason)
+
+	cancelCollector()
+	select {
+	case <-collectorDone:
+	case <-time.After(3 * time.Second):
+		logger.Warn("timed out waiting for collector shutdown")
+	}
+
+	if err := outboxQueue.Close(); err != nil {
+		logger.Warn("error closing outbox db", "error", err)
+	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -196,6 +264,18 @@ func (b *AgentBootstrap) Start(ctx context.Context) error {
 	b.state.Store(domain.StateStopped)
 	logger.Info("ecometrics-agent stopped cleanly")
 	return nil
+}
+
+func (b *AgentBootstrap) resolveWindowInterval() time.Duration {
+	if b.opts.WindowInterval > 0 {
+		return b.opts.WindowInterval
+	}
+	if raw, ok := b.opts.LookupEnv("ECOM_WINDOW_INTERVAL_SEC"); ok {
+		if sec, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && sec > 0 {
+			return time.Duration(sec) * time.Second
+		}
+	}
+	return DefaultWindowInterval
 }
 
 func (b *AgentBootstrap) resolvePaths() (outbox.Paths, error) {
