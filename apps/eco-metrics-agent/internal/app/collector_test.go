@@ -1,0 +1,218 @@
+package app
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/outbox"
+	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/domain"
+)
+
+type fakeOutbox struct {
+	mu        sync.Mutex
+	events    []domain.TelemetryEvent
+	watermark string
+}
+
+func (f *fakeOutbox) Append(event domain.TelemetryEvent, cupsWatermark string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.events = append(f.events, event)
+	if cupsWatermark != "" {
+		f.watermark = cupsWatermark
+	}
+	return nil
+}
+
+func (f *fakeOutbox) Stats() (outbox.OutboxStats, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.events) == 0 {
+		return outbox.OutboxStats{}, nil
+	}
+	ts := f.events[0].EventTime
+	return outbox.OutboxStats{
+		PendingCount:    len(f.events),
+		OldestPendingAt: &ts,
+	}, nil
+}
+
+func (f *fakeOutbox) LastCUPSJobID() (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.watermark, nil
+}
+
+func (f *fakeOutbox) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.events)
+}
+
+type fakeSensors struct {
+	mu      sync.Mutex
+	samples int
+	reading domain.TickReading
+}
+
+func (f *fakeSensors) Sample(_ context.Context, _ int, _ string) domain.TickReading {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.samples++
+	return f.reading
+}
+
+func (f *fakeSensors) sampleCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.samples
+}
+
+func queryStatus(t *testing.T, statusCh chan<- chan domain.AgentStatus) domain.AgentStatus {
+	t.Helper()
+	reply := make(chan domain.AgentStatus, 1)
+	select {
+	case statusCh <- reply:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out sending status request")
+	}
+	select {
+	case st := <-reply:
+		return st
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out receiving status reply")
+		return domain.AgentStatus{}
+	}
+}
+
+func TestCollector_FreezesPersistsAndSignalsNonBlocking(t *testing.T) {
+	ob := &fakeOutbox{}
+	sensors := &fakeSensors{
+		reading: domain.TickReading{
+			ActiveUser: "tester",
+			IsAFK:      false,
+			SensorHealth: map[string]domain.SensorHealth{
+				"CPU_RAPL": {Status: domain.SensorStatusOK},
+			},
+		},
+	}
+
+	lifecycleCh := make(chan domain.LifecycleSignal, 4)
+	statusCh := make(chan chan domain.AgentStatus, 4)
+	syncNotifyCh := make(chan struct{}, 1)
+	// Pre-fill syncNotifyCh to prove Collector never blocks on send.
+	syncNotifyCh <- struct{}{}
+
+	col := NewCollector(CollectorOptions{
+		Sensors:        sensors,
+		Outbox:         ob,
+		Identity:       domain.DeviceIdentity{DeviceID: "dev-1", Hostname: "host-1"},
+		Hardware:       domain.HardwareProfile{CPUModel: "Test CPU"},
+		ConfigFn:       func() domain.AgentConfig { return domain.AgentConfig{ClientID: "demo", AFKThresholdSec: 300} },
+		PrivilegeMode:  domain.PrivilegeUnprivilegedFallback,
+		TickInterval:   15 * time.Millisecond,
+		WindowInterval: 30 * time.Millisecond, // 2 ticks per window
+		LifecycleCh:    lifecycleCh,
+		StatusCh:       statusCh,
+		SyncNotifyCh:   syncNotifyCh,
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- col.Run(ctx) }()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for ob.count() < 1 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if ob.count() < 1 {
+		t.Fatal("expected Collector to freeze and persist at least one event")
+	}
+
+	st := queryStatus(t, statusCh)
+	if st.State != domain.StateRunning {
+		t.Fatalf("expected RUNNING state, got %s", st.State)
+	}
+	if st.PendingCount < 1 || st.OldestPendingAt == nil {
+		t.Fatalf("expected pendingCount >= 1 and oldestPendingAt != nil, got %+v", st)
+	}
+	if st.SensorHealth["CPU_RAPL"].Status != domain.SensorStatusOK {
+		t.Fatalf("expected CPU_RAPL health OK, got %+v", st.SensorHealth)
+	}
+
+	lifecycleCh <- domain.SignalStop
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("unexpected collector error: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("collector did not exit on SignalStop")
+	}
+}
+
+func TestCollector_PauseSleepDiscardPartialWindow(t *testing.T) {
+	ob := &fakeOutbox{}
+	sensors := &fakeSensors{reading: domain.TickReading{ActiveUser: "tester"}}
+	lifecycleCh := make(chan domain.LifecycleSignal, 4)
+	statusCh := make(chan chan domain.AgentStatus, 4)
+
+	col := NewCollector(CollectorOptions{
+		Sensors:        sensors,
+		Outbox:         ob,
+		ConfigFn:       func() domain.AgentConfig { return domain.AgentConfig{ClientID: "demo", AFKThresholdSec: 300} },
+		TickInterval:   20 * time.Millisecond,
+		WindowInterval: 60 * time.Millisecond, // 3 ticks per window
+		LifecycleCh:    lifecycleCh,
+		StatusCh:       statusCh,
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- col.Run(ctx) }()
+
+	// Pause immediately and verify state transitions & no frozen events.
+	lifecycleCh <- domain.SignalPause
+	st := queryStatus(t, statusCh)
+	if st.State != domain.StatePaused {
+		t.Fatalf("expected PAUSED state, got %s", st.State)
+	}
+	before := sensors.sampleCount()
+	time.Sleep(80 * time.Millisecond)
+	if sensors.sampleCount() != before {
+		t.Fatalf("expected no sampling while PAUSED (before=%d after=%d)", before, sensors.sampleCount())
+	}
+
+	// Resume, then sleep immediately before a full window completes.
+	lifecycleCh <- domain.SignalResume
+	st = queryStatus(t, statusCh)
+	if st.State != domain.StateRunning {
+		t.Fatalf("expected RUNNING after resume, got %s", st.State)
+	}
+
+	lifecycleCh <- domain.SignalSleep
+	st = queryStatus(t, statusCh)
+	if st.State != domain.StateSuspended {
+		t.Fatalf("expected SUSPENDED after sleep, got %s", st.State)
+	}
+	if ob.count() != 0 {
+		t.Fatalf("expected 0 frozen events when paused/suspended mid-window, got %d", ob.count())
+	}
+
+	lifecycleCh <- domain.SignalWake
+	st = queryStatus(t, statusCh)
+	if st.State != domain.StateRunning {
+		t.Fatalf("expected RUNNING after wake, got %s", st.State)
+	}
+
+	lifecycleCh <- domain.SignalStop
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("collector did not exit on SignalStop")
+	}
+}
