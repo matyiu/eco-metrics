@@ -8,7 +8,6 @@ import (
 	"os"
 
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/outbox"
-	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/app"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
@@ -27,8 +26,7 @@ func runUI(args []string) int {
 		return 2
 	}
 
-	privilegeMode := app.DetectPrivilegeMode()
-	paths, err := outbox.ResolvePaths(privilegeMode)
+	privilegeMode, paths, err := outbox.ResolveClientPaths()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ecometrics ui: failed to resolve paths: %v\n", err)
 		return 1

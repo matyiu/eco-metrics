@@ -57,3 +57,24 @@ func ResolvePaths(mode domain.PrivilegeMode) (Paths, error) {
 		IPCSocket:    filepath.Join(runtimeBase, appDirName, "agent.sock"),
 	}, nil
 }
+
+// ResolveClientPaths selects FHS root paths when running as root OR when the
+// root daemon socket (/run/ecometrics/agent.sock) exists, allowing user-space
+// tray/UI clients to attach to a root-privileged AgentDaemon. Otherwise it
+// falls back to unprivileged XDG paths.
+func ResolveClientPaths() (domain.PrivilegeMode, Paths, error) {
+	return resolveClientPaths(os.Geteuid(), filepath.Join("/run", appDirName, "agent.sock"))
+}
+
+func resolveClientPaths(euid int, rootSocketPath string) (domain.PrivilegeMode, Paths, error) {
+	if euid == 0 {
+		paths, err := ResolvePaths(domain.PrivilegeRoot)
+		return domain.PrivilegeRoot, paths, err
+	}
+	if _, err := os.Stat(rootSocketPath); err == nil {
+		paths, err := ResolvePaths(domain.PrivilegeRoot)
+		return domain.PrivilegeRoot, paths, err
+	}
+	paths, err := ResolvePaths(domain.PrivilegeUnprivilegedFallback)
+	return domain.PrivilegeUnprivilegedFallback, paths, err
+}

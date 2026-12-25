@@ -77,3 +77,35 @@ func TestWriteFileAtomic(t *testing.T) {
 		t.Fatalf("expected temp file to be cleaned up, got err=%v", err)
 	}
 }
+
+func TestResolveClientPathsPrefersRootWhenSocketExists(t *testing.T) {
+	rootDir := t.TempDir()
+	sockPath := filepath.Join(rootDir, "agent.sock")
+	if err := os.WriteFile(sockPath, nil, 0o600); err != nil {
+		t.Fatalf("create mock socket file: %v", err)
+	}
+
+	mode, paths, err := resolveClientPaths(1000, sockPath)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if mode != domain.PrivilegeRoot {
+		t.Fatalf("expected ROOT mode when root socket exists, got %s", mode)
+	}
+	if paths.IPCSocket != "/run/ecometrics/agent.sock" {
+		t.Fatalf("expected root socket path, got %s", paths.IPCSocket)
+	}
+}
+
+func TestResolveClientPathsFallsBackToXDGWhenNoRootSocket(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	missing := filepath.Join(t.TempDir(), "does-not-exist.sock")
+
+	mode, _, err := resolveClientPaths(1000, missing)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if mode != domain.PrivilegeUnprivilegedFallback {
+		t.Fatalf("expected UNPRIVILEGED_FALLBACK when root socket missing, got %s", mode)
+	}
+}

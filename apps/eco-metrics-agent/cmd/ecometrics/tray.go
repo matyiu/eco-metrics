@@ -15,7 +15,6 @@ import (
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/ipc"
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/outbox"
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/tray"
-	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/app"
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/domain"
 )
 
@@ -37,8 +36,7 @@ func runTray(args []string) int {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
 	slog.SetDefault(logger)
 
-	mode := app.DetectPrivilegeMode()
-	paths, err := outbox.ResolvePaths(mode)
+	mode, paths, err := outbox.ResolveClientPaths()
 	if err != nil {
 		logger.Error("resolve paths failed", "error", err)
 		return 1
@@ -114,7 +112,7 @@ func runTray(args []string) int {
 		launchUI("setup")
 	}
 
-	logger.Info("ecometrics tray started", "socket", paths.IPCSocket, "pollInterval", *pollInterval)
+	logger.Info("ecometrics tray started", "mode", mode, "socket", paths.IPCSocket, "pollInterval", *pollInterval)
 
 	pollOnce := func() {
 		exists, err := configStore.Exists()
