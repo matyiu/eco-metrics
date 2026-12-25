@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -81,17 +80,15 @@ type App struct {
 	paths         outbox.Paths
 	configStore   *outbox.ConfigStore
 	ipcClient     *ipc.Client
-	agentBin      string
 }
 
-func NewApp(mode string, privilegeMode domain.PrivilegeMode, paths outbox.Paths, agentBin string) *App {
+func NewApp(mode string, privilegeMode domain.PrivilegeMode, paths outbox.Paths) *App {
 	return &App{
 		mode:          mode,
 		privilegeMode: privilegeMode,
 		paths:         paths,
 		configStore:   outbox.NewConfigStore(paths.ConfigFile),
 		ipcClient:     ipc.NewClient(paths.IPCSocket, 2*time.Second),
-		agentBin:      agentBin,
 	}
 }
 
@@ -275,14 +272,14 @@ func (a *App) StopAgent() ActionResult {
 	return ActionResult{OK: true}
 }
 
-// StartAgent attempts to launch ecometrics-agent as a detached background process.
+// StartAgent attempts to launch `ecometrics agent` as a detached background process.
 func (a *App) StartAgent() ActionResult {
-	bin, err := resolveAgentBinary(a.agentBin)
+	exe, err := os.Executable()
 	if err != nil {
-		return ActionResult{OK: false, Error: fmt.Sprintf("ecometrics-agent binary not found: %v", err)}
+		return ActionResult{OK: false, Error: fmt.Sprintf("resolve executable: %v", err)}
 	}
 
-	cmd := exec.Command(bin)
+	cmd := exec.Command(exe, "agent")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	devNull, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
 	if err == nil {
@@ -293,7 +290,7 @@ func (a *App) StartAgent() ActionResult {
 	}
 
 	if err := cmd.Start(); err != nil {
-		return ActionResult{OK: false, Error: fmt.Sprintf("failed to start %s: %v", bin, err)}
+		return ActionResult{OK: false, Error: fmt.Sprintf("failed to start %s agent: %v", exe, err)}
 	}
 	_ = cmd.Process.Release()
 	return ActionResult{OK: true}
@@ -304,17 +301,4 @@ func (a *App) CloseWindow() {
 	if a.ctx != nil {
 		wailsRuntime.Quit(a.ctx)
 	}
-}
-
-func resolveAgentBinary(explicit string) (string, error) {
-	if explicit != "" {
-		return explicit, nil
-	}
-	if exe, err := os.Executable(); err == nil {
-		sibling := filepath.Join(filepath.Dir(exe), "ecometrics-agent")
-		if info, statErr := os.Stat(sibling); statErr == nil && !info.IsDir() {
-			return sibling, nil
-		}
-	}
-	return exec.LookPath("ecometrics-agent")
 }

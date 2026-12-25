@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -16,19 +17,24 @@ import (
 //go:embed all:frontend
 var assets embed.FS
 
-func main() {
-	mode := flag.String("mode", "status", "initial view: status, settings, or setup")
-	agentBin := flag.String("agent-bin", "", "path to ecometrics-agent binary (optional)")
-	flag.Parse()
+func runUI(args []string) int {
+	fs := flag.NewFlagSet("ui", flag.ContinueOnError)
+	mode := fs.String("mode", "status", "initial view: status, settings, or setup")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
 
 	privilegeMode := app.DetectPrivilegeMode()
 	paths, err := outbox.ResolvePaths(privilegeMode)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "ecometrics-ui: failed to resolve paths: %v\n", err)
-		os.Exit(1)
+		fmt.Fprintf(os.Stderr, "ecometrics ui: failed to resolve paths: %v\n", err)
+		return 1
 	}
 
-	uiApp := NewApp(*mode, privilegeMode, paths, *agentBin)
+	uiApp := NewApp(*mode, privilegeMode, paths)
 
 	err = wails.Run(&options.App{
 		Title:     "Eco-Metrics Agent",
@@ -46,7 +52,8 @@ func main() {
 		},
 	})
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "ecometrics-ui: %v\n", err)
-		os.Exit(1)
+		fmt.Fprintf(os.Stderr, "ecometrics ui: %v\n", err)
+		return 1
 	}
+	return 0
 }

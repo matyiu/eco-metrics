@@ -2,13 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
@@ -19,11 +19,16 @@ import (
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/domain"
 )
 
-func main() {
-	verbose := flag.Bool("verbose", false, "enable debug-level structured logging")
-	pollInterval := flag.Duration("poll-interval", 3*time.Second, "IPC status polling interval")
-	uiBinFlag := flag.String("ui-bin", "", "path to ecometrics-ui binary (optional)")
-	flag.Parse()
+func runTray(args []string) int {
+	fs := flag.NewFlagSet("tray", flag.ContinueOnError)
+	verbose := fs.Bool("verbose", false, "enable debug-level structured logging")
+	pollInterval := fs.Duration("poll-interval", 3*time.Second, "IPC status polling interval")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
 
 	level := slog.LevelInfo
 	if *verbose {
@@ -36,7 +41,7 @@ func main() {
 	paths, err := outbox.ResolvePaths(mode)
 	if err != nil {
 		logger.Error("resolve paths failed", "error", err)
-		os.Exit(1)
+		return 1
 	}
 
 	configStore := outbox.NewConfigStore(paths.ConfigFile)
@@ -45,22 +50,23 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	exe, err := os.Executable()
+	if err != nil {
+		logger.Error("resolve current executable failed", "error", err)
+		return 1
+	}
+
 	launchUI := func(uiMode string) {
-		bin, findErr := resolveUIBinary(*uiBinFlag)
-		if findErr != nil {
-			logger.Warn("ecometrics-ui binary not found", "mode", uiMode, "error", findErr)
-			return
-		}
-		cmd := exec.Command(bin, "--mode="+uiMode)
+		cmd := exec.Command(exe, "ui", "--mode="+uiMode)
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 		if err := cmd.Start(); err != nil {
-			logger.Error("failed to launch ecometrics-ui", "bin", bin, "mode", uiMode, "error", err)
+			logger.Error("failed to launch ui subcommand", "mode", uiMode, "error", err)
 			return
 		}
 		go func() {
 			if err := cmd.Wait(); err != nil {
-				logger.Debug("ecometrics-ui exited with error", "mode", uiMode, "error", err)
+				logger.Debug("ui subcommand exited with error", "mode", uiMode, "error", err)
 			}
 		}()
 	}
@@ -97,7 +103,7 @@ func main() {
 	sni, err = tray.NewSNITray(callbacks, logger)
 	if err != nil {
 		logger.Error("failed to start SNI tray", "error", err)
-		os.Exit(1)
+		return 1
 	}
 	defer func() { _ = sni.Close() }()
 
@@ -108,7 +114,7 @@ func main() {
 		launchUI("setup")
 	}
 
-	logger.Info("ecometrics-tray started", "socket", paths.IPCSocket, "pollInterval", *pollInterval)
+	logger.Info("ecometrics tray started", "socket", paths.IPCSocket, "pollInterval", *pollInterval)
 
 	pollOnce := func() {
 		exists, err := configStore.Exists()
@@ -137,23 +143,10 @@ func main() {
 	for {
 		select {
 		case <-ctx.Done():
-			logger.Info("ecometrics-tray exiting")
-			return
+			logger.Info("ecometrics tray exiting")
+			return 0
 		case <-ticker.C:
 			pollOnce()
 		}
 	}
-}
-
-func resolveUIBinary(explicit string) (string, error) {
-	if explicit != "" {
-		return explicit, nil
-	}
-	if exe, err := os.Executable(); err == nil {
-		sibling := filepath.Join(filepath.Dir(exe), "ecometrics-ui")
-		if info, statErr := os.Stat(sibling); statErr == nil && !info.IsDir() {
-			return sibling, nil
-		}
-	}
-	return exec.LookPath("ecometrics-ui")
 }
