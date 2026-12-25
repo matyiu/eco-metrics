@@ -9,14 +9,26 @@ const state = {
   pollTimer: null,
 };
 
+const ICONS = {
+  check: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`,
+  pause: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>`,
+  play: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>`,
+  info: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>`,
+  alert: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>`,
+  off: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>`,
+};
+
 function showBanner(text, kind = "info") {
   const el = document.getElementById("banner");
+  const icon = document.getElementById("banner-icon");
+  const msg = document.getElementById("banner-text");
   if (!text) {
     el.classList.add("hidden");
-    el.textContent = "";
+    msg.textContent = "";
     return;
   }
-  el.textContent = text;
+  icon.innerHTML = kind === "success" ? ICONS.check : kind === "error" ? ICONS.alert : ICONS.info;
+  msg.textContent = text;
   el.className = `banner ${kind}`;
 }
 
@@ -25,11 +37,6 @@ function formatTimestamp(ts) {
   const d = new Date(ts);
   if (Number.isNaN(d.getTime())) return ts;
   return d.toLocaleString();
-}
-
-function setBrandDot(cls) {
-  const dot = document.getElementById("brand-dot");
-  dot.className = `brand-dot ${cls}`;
 }
 
 function switchTab(tab) {
@@ -46,10 +53,10 @@ function renderSensorHealth(sensorHealth) {
   container.innerHTML = "";
   const entries = Object.entries(sensorHealth || {});
   if (entries.length === 0) {
-    const p = document.createElement("p");
-    p.className = "muted";
-    p.textContent = "No sensor probes reported yet.";
-    container.appendChild(p);
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg><p>No sensor probes reported yet.</p>`;
+    container.appendChild(empty);
     return;
   }
 
@@ -64,10 +71,19 @@ function renderSensorHealth(sensorHealth) {
 
     const right = document.createElement("span");
     const status = (info?.status || "UNKNOWN").toUpperCase();
-    if (status === "OK") right.className = "sensor-ok";
-    else if (status === "DEGRADED") right.className = "sensor-degraded";
-    else right.className = "sensor-unavailable";
-    right.textContent = info?.reason ? `${status} (${info.reason})` : status;
+    let cls = "sensor-unavailable";
+    let icon = ICONS.off;
+    if (status === "OK") {
+      cls = "sensor-ok";
+      icon = ICONS.check;
+    } else if (status === "DEGRADED") {
+      cls = "sensor-degraded";
+      icon = ICONS.alert;
+    }
+    right.className = `sensor-state ${cls}`;
+    const label = info?.reason ? `${status} (${info.reason})` : status;
+    right.innerHTML = `${icon}<span></span>`;
+    right.lastElementChild.textContent = label;
 
     row.appendChild(left);
     row.appendChild(right);
@@ -75,8 +91,16 @@ function renderSensorHealth(sensorHealth) {
   }
 }
 
-function renderStatus(res) {
+function setBadge(kind, label, iconHtml) {
   const badge = document.getElementById("status-badge");
+  const icon = badge.querySelector(".status-icon");
+  const text = document.getElementById("status-label");
+  badge.className = `badge ${kind}`;
+  icon.innerHTML = iconHtml;
+  text.textContent = label;
+}
+
+function renderStatus(res) {
   const priv = document.getElementById("privilege-pill");
   const pending = document.getElementById("metric-pending");
   const oldest = document.getElementById("metric-oldest");
@@ -84,16 +108,19 @@ function renderStatus(res) {
 
   const btnSync = document.getElementById("btn-sync");
   const btnPause = document.getElementById("btn-pause");
+  const pauseLabel = document.getElementById("pause-label");
+  const pauseIcon = document.getElementById("pause-icon");
   const btnStop = document.getElementById("btn-stop");
   const btnStart = document.getElementById("btn-start");
 
   if (!res.reachable || !res.status) {
     state.lastAgentState = "UNREACHABLE";
-    badge.className = state.isFirstRun ? "badge setup" : "badge unreachable";
-    badge.textContent = state.isFirstRun ? "Setup Required" : "Stopped / Unreachable";
+    if (state.isFirstRun) {
+      setBadge("setup", "Setup Required", ICONS.info);
+    } else {
+      setBadge("unreachable", "Stopped / Unreachable", ICONS.off);
+    }
     priv.textContent = state.privilegeMode;
-    setBrandDot(state.isFirstRun ? "setup" : "");
-
     pending.textContent = "—";
     oldest.textContent = "—";
     lastSync.textContent = "—";
@@ -111,9 +138,11 @@ function renderStatus(res) {
   priv.textContent = st.privilegeMode || state.privilegeMode;
 
   const isPaused = st.state === "PAUSED";
-  badge.className = isPaused ? "badge paused" : "badge running";
-  badge.textContent = isPaused ? "Paused" : st.state === "RUNNING" ? "Running" : st.state;
-  setBrandDot(isPaused ? "paused" : "running");
+  if (isPaused) {
+    setBadge("paused", "Paused", ICONS.pause);
+  } else {
+    setBadge("running", st.state === "RUNNING" ? "Running" : st.state, ICONS.check);
+  }
 
   pending.textContent = String(st.pendingCount ?? 0);
   oldest.textContent = st.oldestPendingAt ? formatTimestamp(st.oldestPendingAt) : "None";
@@ -121,7 +150,10 @@ function renderStatus(res) {
 
   btnSync.disabled = false;
   btnPause.disabled = false;
-  btnPause.textContent = isPaused ? "Resume Sampling" : "Pause Sampling";
+  pauseLabel.textContent = isPaused ? "Resume" : "Pause";
+  pauseIcon.innerHTML = isPaused
+    ? `<polygon points="6 4 20 12 6 20 6 4"/>`
+    : `<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>`;
   btnStop.disabled = false;
   btnStart.classList.add("hidden");
   renderSensorHealth(st.sensorHealth);
@@ -161,25 +193,26 @@ function wireStatusControls() {
   document.getElementById("btn-start").addEventListener("click", async () => {
     const res = await appApi().StartAgent();
     if (res.ok) {
-      showBanner("Starting ecometrics-agent...", "info");
+      showBanner("Starting ecometrics agent...", "info");
       setTimeout(refreshStatus, 600);
     } else {
-      showBanner(res.error || "Could not start ecometrics-agent.", "error");
+      showBanner(res.error || "Could not start ecometrics agent.", "error");
     }
   });
 
-  const modal = document.getElementById("confirm-modal");
+  const dialog = document.getElementById("confirm-modal");
   document.getElementById("btn-stop").addEventListener("click", () => {
-    modal.classList.remove("hidden");
+    dialog.showModal();
   });
-  document.getElementById("btn-cancel-stop").addEventListener("click", () => {
-    modal.classList.add("hidden");
-  });
-  document.getElementById("btn-confirm-stop").addEventListener("click", async () => {
-    modal.classList.add("hidden");
+
+  dialog.addEventListener("close", async () => {
+    const choice = dialog.returnValue;
+    dialog.returnValue = "";
+    if (choice !== "stop") return;
+
     const res = await appApi().StopAgent();
     if (res.ok) {
-      showBanner("Stop signal sent to ecometrics-agent.", "info");
+      showBanner("Stop signal sent to ecometrics agent.", "info");
       setTimeout(refreshStatus, 400);
     } else {
       showBanner(res.error || "Failed to stop agent.", "error");
@@ -192,7 +225,7 @@ function clearFieldErrors() {
     el.textContent = "";
   });
   document.querySelectorAll("#config-form input, #config-form select").forEach((el) => {
-    el.classList.remove("invalid");
+    el.removeAttribute("aria-invalid");
   });
 }
 
@@ -203,7 +236,7 @@ function showFieldErrors(errors) {
     const errEl = document.querySelector(`[data-error-for="${field}"]`);
     const inputEl = document.querySelector(`[name="${field}"]`);
     if (errEl) errEl.textContent = msg;
-    if (inputEl) inputEl.classList.add("invalid");
+    if (inputEl) inputEl.setAttribute("aria-invalid", "true");
   }
 }
 
@@ -274,7 +307,7 @@ function wireConfigForm() {
 
       if (wasFirstRun) {
         if (res.agentStarted) {
-          showBanner("Configuration saved and ecometrics-agent started.", "success");
+          showBanner("Configuration saved and ecometrics agent started.", "success");
         } else if (res.startError) {
           showBanner(`Configuration saved, but could not start agent: ${res.startError}`, "info");
         } else {
@@ -283,7 +316,7 @@ function wireConfigForm() {
         switchTab("status");
         setTimeout(refreshStatus, 600);
       } else if (res.appliedLive) {
-        showBanner("Configuration saved and applied live to ecometrics-agent.", "success");
+        showBanner("Configuration saved and applied live.", "success");
       } else {
         showBanner("Configuration saved to disk (daemon is currently stopped).", "info");
       }
