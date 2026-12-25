@@ -72,8 +72,12 @@ func runInstall(args []string) int {
 		}
 	}
 
-	if err := os.MkdirAll(etcDir, 0o750); err != nil {
+	if err := os.MkdirAll(etcDir, 0o770); err != nil {
 		fmt.Fprintf(os.Stderr, "ecometrics install: mkdir %s: %v\n", etcDir, err)
+		return 1
+	}
+	if err := os.Chmod(etcDir, 0o770); err != nil {
+		fmt.Fprintf(os.Stderr, "ecometrics install: chmod %s: %v\n", etcDir, err)
 		return 1
 	}
 	if err := os.Chown(etcDir, 0, gid); err != nil {

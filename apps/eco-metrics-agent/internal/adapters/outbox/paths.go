@@ -58,15 +58,20 @@ func ResolvePaths(mode domain.PrivilegeMode) (Paths, error) {
 	}, nil
 }
 
-// ResolveClientPaths selects FHS root paths when running as root OR when the
-// root daemon socket (/run/ecometrics/agent.sock) exists, allowing user-space
-// tray/UI clients to attach to a root-privileged AgentDaemon. Otherwise it
-// falls back to unprivileged XDG paths.
+// ResolveClientPaths selects FHS root paths when running as root OR when a
+// root installation is detected (/run/ecometrics/agent.sock or /etc/ecometrics
+// exists), allowing user-space tray/UI clients to configure and attach to a
+// root-privileged AgentDaemon even during first-run setup before the socket is
+// created. Otherwise it falls back to unprivileged XDG paths.
 func ResolveClientPaths() (domain.PrivilegeMode, Paths, error) {
-	return resolveClientPaths(os.Geteuid(), filepath.Join("/run", appDirName, "agent.sock"))
+	return resolveClientPaths(
+		os.Geteuid(),
+		filepath.Join("/run", appDirName, "agent.sock"),
+		filepath.Join("/etc", appDirName),
+	)
 }
 
-func resolveClientPaths(euid int, rootSocketPath string) (domain.PrivilegeMode, Paths, error) {
+func resolveClientPaths(euid int, rootSocketPath, rootConfigDir string) (domain.PrivilegeMode, Paths, error) {
 	if euid == 0 {
 		paths, err := ResolvePaths(domain.PrivilegeRoot)
 		return domain.PrivilegeRoot, paths, err
@@ -74,6 +79,12 @@ func resolveClientPaths(euid int, rootSocketPath string) (domain.PrivilegeMode, 
 	if _, err := os.Stat(rootSocketPath); err == nil {
 		paths, err := ResolvePaths(domain.PrivilegeRoot)
 		return domain.PrivilegeRoot, paths, err
+	}
+	if rootConfigDir != "" {
+		if info, err := os.Stat(rootConfigDir); err == nil && info.IsDir() {
+			paths, err := ResolvePaths(domain.PrivilegeRoot)
+			return domain.PrivilegeRoot, paths, err
+		}
 	}
 	paths, err := ResolvePaths(domain.PrivilegeUnprivilegedFallback)
 	return domain.PrivilegeUnprivilegedFallback, paths, err

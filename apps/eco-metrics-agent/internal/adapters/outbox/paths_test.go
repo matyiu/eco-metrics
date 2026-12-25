@@ -85,7 +85,7 @@ func TestResolveClientPathsPrefersRootWhenSocketExists(t *testing.T) {
 		t.Fatalf("create mock socket file: %v", err)
 	}
 
-	mode, paths, err := resolveClientPaths(1000, sockPath)
+	mode, paths, err := resolveClientPaths(1000, sockPath, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -97,15 +97,32 @@ func TestResolveClientPathsPrefersRootWhenSocketExists(t *testing.T) {
 	}
 }
 
-func TestResolveClientPathsFallsBackToXDGWhenNoRootSocket(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
-	missing := filepath.Join(t.TempDir(), "does-not-exist.sock")
+func TestResolveClientPathsPrefersRootWhenConfigDirExists(t *testing.T) {
+	rootCfgDir := t.TempDir()
+	missingSock := filepath.Join(t.TempDir(), "no-socket.sock")
 
-	mode, _, err := resolveClientPaths(1000, missing)
+	mode, paths, err := resolveClientPaths(1000, missingSock, rootCfgDir)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if mode != domain.PrivilegeRoot {
+		t.Fatalf("expected ROOT mode when root config dir exists, got %s", mode)
+	}
+	if paths.ConfigFile != "/etc/ecometrics/config.json" {
+		t.Fatalf("expected root config path, got %s", paths.ConfigFile)
+	}
+}
+
+func TestResolveClientPathsFallsBackToXDGWhenNoRootInstall(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	missingSock := filepath.Join(t.TempDir(), "does-not-exist.sock")
+	missingDir := filepath.Join(t.TempDir(), "no-etc-dir")
+
+	mode, _, err := resolveClientPaths(1000, missingSock, missingDir)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if mode != domain.PrivilegeUnprivilegedFallback {
-		t.Fatalf("expected UNPRIVILEGED_FALLBACK when root socket missing, got %s", mode)
+		t.Fatalf("expected UNPRIVILEGED_FALLBACK when root install missing, got %s", mode)
 	}
 }
