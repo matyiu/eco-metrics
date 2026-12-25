@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/ipc"
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/outbox"
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/domain"
 )
@@ -98,5 +99,87 @@ func TestAgentBootstrapStartsAndStopsCleanly(t *testing.T) {
 	}
 	if b.Identity().DeviceID == "" {
 		t.Fatal("expected resolved DeviceID to be non-empty")
+	}
+}
+
+func TestAgentBootstrapServesIPCAndHandlesStop(t *testing.T) {
+	dir := t.TempDir()
+	paths := outbox.Paths{
+		ConfigFile:   filepath.Join(dir, "config.json"),
+		DeviceIDFile: filepath.Join(dir, "device_id"),
+		OutboxDB:     filepath.Join(dir, "outbox.db"),
+		IPCSocket:    filepath.Join(dir, "agent.sock"),
+	}
+
+	store := outbox.NewConfigStore(paths.ConfigFile)
+	if err := store.Save(domain.DefaultAgentConfig()); err != nil {
+		t.Fatalf("seed config: %v", err)
+	}
+
+	b := NewAgentBootstrap(BootstrapOptions{
+		PrivilegeMode: domain.PrivilegeUnprivilegedFallback,
+		Paths:         &paths,
+		ReadHardware:  func() domain.HardwareProfile { return domain.HardwareProfile{CPUModel: "Ryzen 7"} },
+		ReadSMBIOS:    func() (string, error) { return "", errors.New("denied") },
+		ReadMachineID: func() (string, error) { return "machine-ipc", nil },
+	})
+
+	done := make(chan error, 1)
+	go func() {
+		done <- b.Start(context.Background())
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for b.State() != domain.StateRunning && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if b.State() != domain.StateRunning {
+		t.Fatalf("expected RUNNING state, got %s", b.State())
+	}
+
+	client := ipc.NewClient(paths.IPCSocket, 2*time.Second)
+	ctx := context.Background()
+
+	st, err := client.Status(ctx)
+	if err != nil {
+		t.Fatalf("IPC Status: %v", err)
+	}
+	if st.State != domain.StateRunning {
+		t.Fatalf("expected RUNNING via IPC, got %s", st.State)
+	}
+
+	newSec := 180
+	patched, err := client.PatchConfig(ctx, domain.ConfigPatch{AFKThresholdSec: &newSec})
+	if err != nil || patched.Config.AFKThresholdSec != 180 {
+		t.Fatalf("IPC PatchConfig: %+v, err=%v", patched, err)
+	}
+
+	persisted, err := store.Load()
+	if err != nil || persisted.AFKThresholdSec != 180 {
+		t.Fatalf("expected patched config persisted atomically, got %+v (err=%v)", persisted, err)
+	}
+
+	if _, err := client.SetPaused(ctx, true); err != nil {
+		t.Fatalf("IPC SetPaused: %v", err)
+	}
+	if st2, err := client.Status(ctx); err != nil || st2.State != domain.StatePaused {
+		t.Fatalf("expected PAUSED via IPC, got %+v (err=%v)", st2, err)
+	}
+
+	if _, err := client.TriggerSync(ctx); err != nil {
+		t.Fatalf("IPC TriggerSync: %v", err)
+	}
+
+	if _, err := client.Stop(ctx); err != nil {
+		t.Fatalf("IPC Stop: %v", err)
+	}
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("expected clean exit after IPC Stop, got: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for AgentBootstrap to exit after IPC Stop")
 	}
 }

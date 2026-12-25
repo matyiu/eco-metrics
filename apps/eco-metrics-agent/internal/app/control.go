@@ -1,0 +1,165 @@
+package app
+
+import (
+	"fmt"
+	"log/slog"
+	"maps"
+	"sync"
+
+	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/outbox"
+	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/domain"
+)
+
+// AgentControl owns thread-safe runtime state exposed via IPCServer (UC-04, UC-06..UC-09).
+type AgentControl struct {
+	mu              sync.RWMutex
+	cfg             domain.AgentConfig
+	state           domain.AgentLifecycleState
+	privilegeMode   domain.PrivilegeMode
+	sensorHealth    map[string]domain.SensorHealth
+	pendingCount    int
+	oldestPendingAt *string
+	lastSyncTime    *string
+
+	store        *outbox.ConfigStore
+	logger       *slog.Logger
+	syncNotifyCh chan struct{}
+	stopCh       chan struct{}
+	stopOnce     sync.Once
+}
+
+// NewAgentControl builds an AgentControl initialized with the active config and privilege mode.
+func NewAgentControl(cfg domain.AgentConfig, privilegeMode domain.PrivilegeMode, store *outbox.ConfigStore, logger *slog.Logger) *AgentControl {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &AgentControl{
+		cfg:           cfg,
+		state:         domain.StateRunning,
+		privilegeMode: privilegeMode,
+		sensorHealth:  make(map[string]domain.SensorHealth),
+		store:         store,
+		logger:        logger,
+		syncNotifyCh:  make(chan struct{}, 1),
+		stopCh:        make(chan struct{}),
+	}
+}
+
+// SyncNotifyChan returns the non-blocking signal channel poked by POST /v1/sync.
+func (c *AgentControl) SyncNotifyChan() <-chan struct{} { return c.syncNotifyCh }
+
+// StopChan is closed once when POST /v1/stop requests graceful shutdown.
+func (c *AgentControl) StopChan() <-chan struct{} { return c.stopCh }
+
+// State returns the current lifecycle state.
+func (c *AgentControl) State() domain.AgentLifecycleState {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.state
+}
+
+// Config returns a copy of the active AgentConfig.
+func (c *AgentControl) Config() domain.AgentConfig {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.cfg
+}
+
+// SetState updates the lifecycle state directly (used by AgentBootstrap during shutdown).
+func (c *AgentControl) SetState(state domain.AgentLifecycleState) {
+	c.mu.Lock()
+	c.state = state
+	c.mu.Unlock()
+}
+
+// Status returns a read-only snapshot matching GET /v1/status (UC-06).
+func (c *AgentControl) Status() domain.AgentStatus {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	health := make(map[string]domain.SensorHealth, len(c.sensorHealth))
+	maps.Copy(health, c.sensorHealth)
+
+	var oldestCopy, lastCopy *string
+	if c.oldestPendingAt != nil {
+		v := *c.oldestPendingAt
+		oldestCopy = &v
+	}
+	if c.lastSyncTime != nil {
+		v := *c.lastSyncTime
+		lastCopy = &v
+	}
+
+	return domain.AgentStatus{
+		State:           c.state,
+		PrivilegeMode:   c.privilegeMode,
+		SensorHealth:    health,
+		PendingCount:    c.pendingCount,
+		OldestPendingAt: oldestCopy,
+		LastSyncTime:    lastCopy,
+	}
+}
+
+// PatchConfig validates and atomically persists a partial or full config update (UC-07).
+// On validation or persistence error, active config remains untouched.
+func (c *AgentControl) PatchConfig(patch domain.ConfigPatch) (domain.AgentConfig, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	next, err := patch.ApplyTo(c.cfg)
+	if err != nil {
+		return domain.AgentConfig{}, err
+	}
+	if c.store != nil {
+		if err := c.store.Save(next); err != nil {
+			return domain.AgentConfig{}, fmt.Errorf("persist config: %w", err)
+		}
+	}
+	c.cfg = next
+	c.logger.Info("agent config updated via IPC",
+		"gatewayUrl", next.GatewayURL,
+		"clientId", next.ClientID,
+		"afkThresholdSec", next.AFKThresholdSec,
+		"logLevel", next.LogLevel,
+	)
+	return next, nil
+}
+
+// TriggerSync sends a non-blocking wake signal to syncNotifyCh (UC-04).
+func (c *AgentControl) TriggerSync() bool {
+	select {
+	case c.syncNotifyCh <- struct{}{}:
+		c.logger.Debug("manual sync triggered via IPC")
+	default:
+		// A sync notification is already pending.
+	}
+	return true
+}
+
+// SetPaused toggles between RUNNING and PAUSED (UC-08).
+func (c *AgentControl) SetPaused(paused bool) (domain.AgentLifecycleState, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.state == domain.StateStopping || c.state == domain.StateStopped {
+		return c.state, fmt.Errorf("cannot change pause state while agent is %s", c.state)
+	}
+	if paused {
+		c.state = domain.StatePaused
+	} else {
+		c.state = domain.StateRunning
+	}
+	c.logger.Info("agent pause state updated via IPC", "state", c.state)
+	return c.state, nil
+}
+
+// RequestStop marks the agent STOPPING and closes StopChan once (UC-09).
+func (c *AgentControl) RequestStop() {
+	c.stopOnce.Do(func() {
+		c.mu.Lock()
+		c.state = domain.StateStopping
+		c.mu.Unlock()
+		c.logger.Info("graceful stop requested via IPC")
+		close(c.stopCh)
+	})
+}

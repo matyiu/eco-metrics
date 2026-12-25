@@ -7,7 +7,9 @@ import (
 	"log/slog"
 	"os"
 	"sync/atomic"
+	"time"
 
+	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/ipc"
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/linux"
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/outbox"
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/domain"
@@ -138,6 +140,18 @@ func (b *AgentBootstrap) Start(ctx context.Context) error {
 	b.identity = identity
 	b.hardware = b.opts.ReadHardware()
 
+	control := NewAgentControl(cfg, b.opts.PrivilegeMode, store, logger)
+	ipcServer := ipc.NewServer(paths.IPCSocket, b.opts.PrivilegeMode, control, logger)
+	if err := ipcServer.Listen(); err != nil {
+		b.state.Store(domain.StateStopped)
+		return fmt.Errorf("start ipc server: %w", err)
+	}
+
+	ipcDone := make(chan error, 1)
+	go func() {
+		ipcDone <- ipcServer.Serve()
+	}()
+
 	b.state.Store(domain.StateRunning)
 	logger.Info("ecometrics-agent started",
 		"state", domain.StateRunning,
@@ -150,12 +164,35 @@ func (b *AgentBootstrap) Start(ctx context.Context) error {
 		"logLevel", cfg.LogLevel,
 		"configPath", paths.ConfigFile,
 		"deviceIdPath", paths.DeviceIDFile,
+		"ipcSocket", paths.IPCSocket,
 	)
 
-	<-ctx.Done()
+	var reason any
+	select {
+	case <-ctx.Done():
+		reason = ctx.Err()
+	case <-control.StopChan():
+		reason = "ipc stop"
+	case serveErr := <-ipcDone:
+		if serveErr != nil {
+			b.state.Store(domain.StateStopped)
+			return fmt.Errorf("ipc server exited unexpectedly: %w", serveErr)
+		}
+		reason = "ipc server closed"
+	}
 
 	b.state.Store(domain.StateStopping)
-	logger.Info("ecometrics-agent stopping", "reason", ctx.Err())
+	control.SetState(domain.StateStopping)
+	logger.Info("ecometrics-agent stopping", "reason", reason)
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := ipcServer.Close(shutdownCtx); err != nil {
+		logger.Warn("error closing ipc server", "error", err)
+	}
+
+	b.config = control.Config()
+	control.SetState(domain.StateStopped)
 	b.state.Store(domain.StateStopped)
 	logger.Info("ecometrics-agent stopped cleanly")
 	return nil
