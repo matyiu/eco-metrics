@@ -4,7 +4,33 @@ const state = {
   mode: "status",
   activeTab: "status",
   isFirstRun: false,
+  privilegeMode: "—",
+  lastAgentState: "UNREACHABLE",
+  pollTimer: null,
 };
+
+function showBanner(text, kind = "info") {
+  const el = document.getElementById("banner");
+  if (!text) {
+    el.classList.add("hidden");
+    el.textContent = "";
+    return;
+  }
+  el.textContent = text;
+  el.className = `banner ${kind}`;
+}
+
+function formatTimestamp(ts) {
+  if (!ts) return "Never";
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return ts;
+  return d.toLocaleString();
+}
+
+function setBrandDot(cls) {
+  const dot = document.getElementById("brand-dot");
+  dot.className = `brand-dot ${cls}`;
+}
 
 function switchTab(tab) {
   state.activeTab = tab;
@@ -15,6 +41,152 @@ function switchTab(tab) {
   document.getElementById("view-settings").classList.toggle("hidden", tab !== "settings");
 }
 
+function renderSensorHealth(sensorHealth) {
+  const container = document.getElementById("sensor-list");
+  container.innerHTML = "";
+  const entries = Object.entries(sensorHealth || {});
+  if (entries.length === 0) {
+    const p = document.createElement("p");
+    p.className = "muted";
+    p.textContent = "No sensor probes reported yet.";
+    container.appendChild(p);
+    return;
+  }
+
+  entries.sort(([a], [b]) => a.localeCompare(b));
+  for (const [name, info] of entries) {
+    const row = document.createElement("div");
+    row.className = "sensor-row";
+
+    const left = document.createElement("span");
+    left.className = "sensor-name";
+    left.textContent = name;
+
+    const right = document.createElement("span");
+    const status = (info?.status || "UNKNOWN").toUpperCase();
+    if (status === "OK") right.className = "sensor-ok";
+    else if (status === "DEGRADED") right.className = "sensor-degraded";
+    else right.className = "sensor-unavailable";
+    right.textContent = info?.reason ? `${status} (${info.reason})` : status;
+
+    row.appendChild(left);
+    row.appendChild(right);
+    container.appendChild(row);
+  }
+}
+
+function renderStatus(res) {
+  const badge = document.getElementById("status-badge");
+  const priv = document.getElementById("privilege-pill");
+  const pending = document.getElementById("metric-pending");
+  const oldest = document.getElementById("metric-oldest");
+  const lastSync = document.getElementById("metric-last-sync");
+
+  const btnSync = document.getElementById("btn-sync");
+  const btnPause = document.getElementById("btn-pause");
+  const btnStop = document.getElementById("btn-stop");
+  const btnStart = document.getElementById("btn-start");
+
+  if (!res.reachable || !res.status) {
+    state.lastAgentState = "UNREACHABLE";
+    badge.className = state.isFirstRun ? "badge setup" : "badge unreachable";
+    badge.textContent = state.isFirstRun ? "Setup Required" : "Stopped / Unreachable";
+    priv.textContent = state.privilegeMode;
+    setBrandDot(state.isFirstRun ? "setup" : "");
+
+    pending.textContent = "—";
+    oldest.textContent = "—";
+    lastSync.textContent = "—";
+
+    btnSync.disabled = true;
+    btnPause.disabled = true;
+    btnStop.disabled = true;
+    btnStart.classList.toggle("hidden", state.isFirstRun);
+    renderSensorHealth({});
+    return;
+  }
+
+  const st = res.status;
+  state.lastAgentState = st.state;
+  priv.textContent = st.privilegeMode || state.privilegeMode;
+
+  const isPaused = st.state === "PAUSED";
+  badge.className = isPaused ? "badge paused" : "badge running";
+  badge.textContent = isPaused ? "Paused" : st.state === "RUNNING" ? "Running" : st.state;
+  setBrandDot(isPaused ? "paused" : "running");
+
+  pending.textContent = String(st.pendingCount ?? 0);
+  oldest.textContent = st.oldestPendingAt ? formatTimestamp(st.oldestPendingAt) : "None";
+  lastSync.textContent = formatTimestamp(st.lastSyncTime);
+
+  btnSync.disabled = false;
+  btnPause.disabled = false;
+  btnPause.textContent = isPaused ? "Resume Sampling" : "Pause Sampling";
+  btnStop.disabled = false;
+  btnStart.classList.add("hidden");
+  renderSensorHealth(st.sensorHealth);
+}
+
+async function refreshStatus() {
+  const api = appApi();
+  if (!api) return;
+  try {
+    const res = await api.GetStatus();
+    renderStatus(res);
+  } catch (err) {
+    showBanner(`Status check failed: ${err}`, "error");
+  }
+}
+
+function wireStatusControls() {
+  document.getElementById("btn-refresh").addEventListener("click", refreshStatus);
+
+  document.getElementById("btn-sync").addEventListener("click", async () => {
+    const res = await appApi().TriggerSync();
+    showBanner(res.ok ? "Manual sync triggered." : res.error || "Sync failed.", res.ok ? "success" : "error");
+    await refreshStatus();
+  });
+
+  document.getElementById("btn-pause").addEventListener("click", async () => {
+    const nextPaused = state.lastAgentState !== "PAUSED";
+    const res = await appApi().SetPaused(nextPaused);
+    if (res.ok) {
+      showBanner(nextPaused ? "Sampling paused." : "Sampling resumed.", "success");
+    } else {
+      showBanner(res.error || "Failed to update pause state.", "error");
+    }
+    await refreshStatus();
+  });
+
+  document.getElementById("btn-start").addEventListener("click", async () => {
+    const res = await appApi().StartAgent();
+    if (res.ok) {
+      showBanner("Starting ecometrics-agent...", "info");
+      setTimeout(refreshStatus, 600);
+    } else {
+      showBanner(res.error || "Could not start ecometrics-agent.", "error");
+    }
+  });
+
+  const modal = document.getElementById("confirm-modal");
+  document.getElementById("btn-stop").addEventListener("click", () => {
+    modal.classList.remove("hidden");
+  });
+  document.getElementById("btn-cancel-stop").addEventListener("click", () => {
+    modal.classList.add("hidden");
+  });
+  document.getElementById("btn-confirm-stop").addEventListener("click", async () => {
+    modal.classList.add("hidden");
+    const res = await appApi().StopAgent();
+    if (res.ok) {
+      showBanner("Stop signal sent to ecometrics-agent.", "info");
+      setTimeout(refreshStatus, 400);
+    } else {
+      showBanner(res.error || "Failed to stop agent.", "error");
+    }
+  });
+}
+
 async function init() {
   document.querySelectorAll(".tab").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -23,18 +195,25 @@ async function init() {
     });
   });
 
+  wireStatusControls();
+
   const api = appApi();
   if (!api) return;
 
   const info = await api.GetBootstrapInfo();
   state.mode = info.mode;
   state.isFirstRun = info.isFirstRun;
+  state.privilegeMode = info.privilegeMode;
+  document.getElementById("socket-hint").textContent = info.socketPath;
 
   if (info.mode === "setup" || info.mode === "settings") {
     switchTab("settings");
   } else {
     switchTab("status");
   }
+
+  await refreshStatus();
+  state.pollTimer = setInterval(refreshStatus, 2500);
 }
 
 init();

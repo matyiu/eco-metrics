@@ -23,17 +23,72 @@
     </header>
 
     <main class="content">
+      <div id="banner" class="banner hidden" role="status"></div>
+
       <section id="view-status" class="view">
         <div class="card">
-          <p class="muted">Loading agent status...</p>
+          <div class="row-between">
+            <div>
+              <span class="label">Agent State</span>
+              <div class="badge-row">
+                <span id="status-badge" class="badge unreachable">Stopped / Unreachable</span>
+                <span id="privilege-pill" class="pill">—</span>
+              </div>
+            </div>
+            <button id="btn-refresh" class="btn btn-ghost btn-sm" type="button">Refresh</button>
+          </div>
+
+          <div class="metrics-grid">
+            <div class="metric">
+              <span class="label">Pending Queue</span>
+              <strong id="metric-pending">—</strong>
+            </div>
+            <div class="metric">
+              <span class="label">Oldest Pending</span>
+              <strong id="metric-oldest">—</strong>
+            </div>
+            <div class="metric metric-wide">
+              <span class="label">Last Successful Sync</span>
+              <strong id="metric-last-sync">—</strong>
+            </div>
+          </div>
+
+          <div class="actions">
+            <button id="btn-sync" class="btn btn-primary" type="button" disabled>Sync Now</button>
+            <button id="btn-pause" class="btn btn-secondary" type="button" disabled>Pause Sampling</button>
+            <button id="btn-stop" class="btn btn-danger" type="button" disabled>Stop Agent</button>
+            <button id="btn-start" class="btn btn-primary hidden" type="button">Start Agent</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row-between">
+            <h2>Sensor Health</h2>
+            <span id="socket-hint" class="mono-hint"></span>
+          </div>
+          <div id="sensor-list" class="sensor-list">
+            <p class="muted">No sensor probes reported yet.</p>
+          </div>
         </div>
       </section>
+
       <section id="view-settings" class="view hidden">
         <div class="card">
           <p class="muted">Loading configuration...</p>
         </div>
       </section>
     </main>
+  </div>
+
+  <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="modal">
+      <h2 id="confirm-title">Stop Eco-Metrics Agent?</h2>
+      <p class="muted">This will discard any unfinished sampling window, close local storage cleanly, and stop the background daemon.</p>
+      <div class="modal-actions">
+        <button id="btn-cancel-stop" class="btn btn-secondary" type="button">Cancel</button>
+        <button id="btn-confirm-stop" class="btn btn-danger" type="button">Stop Agent</button>
+      </div>
+    </div>
   </div>
   <script src="./app.js" type="module"></script>
 </body>
