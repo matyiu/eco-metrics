@@ -5,6 +5,9 @@ import (
 	"os"
 )
 
+// Version is injected at build time via -ldflags "-X main.Version=...".
+var Version = "dev"
+
 func main() {
 	sub := "tray"
 	args := []string{}
@@ -20,6 +23,8 @@ func main() {
 		os.Exit(runTray(args))
 	case "ui":
 		os.Exit(runUI(args))
+	case "version", "-v", "--version":
+		fmt.Println("ecometrics " + Version)
 	case "help", "-h", "--help":
 		printUsage()
 	default:
@@ -36,10 +41,11 @@ Usage:
   ecometrics [command] [flags]
 
 Commands:
-  tray    Run the lightweight SNI system tray icon (default)
-  agent   Run the background telemetry daemon and HTTP/UDS IPC server
-  ui      Open the on-demand Status & Configuration window
-  help    Show this help message
+  tray     Run the lightweight SNI system tray icon (default)
+  agent    Run the background telemetry daemon and HTTP/UDS IPC server
+  ui       Open the on-demand Status & Configuration window
+  version  Print the build version
+  help     Show this help message
 
 Run "ecometrics <command> --help" for command-specific flags.
 `)
