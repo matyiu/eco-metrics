@@ -8,7 +8,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/matyiu/eco-metrics/apps/device-agent/internal/domain"
+	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/domain"
 )
 
 const (

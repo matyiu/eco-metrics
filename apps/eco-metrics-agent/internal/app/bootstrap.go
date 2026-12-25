@@ -8,9 +8,9 @@ import (
 	"os"
 	"sync/atomic"
 
-	"github.com/matyiu/eco-metrics/apps/device-agent/internal/adapters/linux"
-	"github.com/matyiu/eco-metrics/apps/device-agent/internal/adapters/outbox"
-	"github.com/matyiu/eco-metrics/apps/device-agent/internal/domain"
+	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/linux"
+	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/outbox"
+	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/domain"
 )
 
 // BootstrapOptions configures AgentBootstrap dependencies for runtime and tests.

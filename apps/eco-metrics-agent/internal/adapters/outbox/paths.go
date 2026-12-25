@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/matyiu/eco-metrics/apps/device-agent/internal/domain"
+	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/domain"
 )
 
 const appDirName = "ecometrics"

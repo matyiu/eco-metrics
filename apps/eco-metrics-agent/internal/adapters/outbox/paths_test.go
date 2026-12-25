@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/matyiu/eco-metrics/apps/device-agent/internal/domain"
+	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/domain"
 )
 
 func TestResolvePathsRoot(t *testing.T) {

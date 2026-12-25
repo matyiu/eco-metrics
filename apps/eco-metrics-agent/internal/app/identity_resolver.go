@@ -9,8 +9,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/matyiu/eco-metrics/apps/device-agent/internal/adapters/outbox"
-	"github.com/matyiu/eco-metrics/apps/device-agent/internal/domain"
+	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/outbox"
+	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/domain"
 )
 
 // DeviceIdentityResolver implements read-or-create host identity resolution

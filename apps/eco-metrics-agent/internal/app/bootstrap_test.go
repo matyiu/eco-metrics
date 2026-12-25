@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/matyiu/eco-metrics/apps/device-agent/internal/adapters/outbox"
-	"github.com/matyiu/eco-metrics/apps/device-agent/internal/domain"
+	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/outbox"
+	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/domain"
 )
 
 func TestAgentBootstrapMissingConfigReturnsErrConfigNotFound(t *testing.T) {

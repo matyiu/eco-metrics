@@ -10,8 +10,8 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/matyiu/eco-metrics/apps/device-agent/internal/adapters/outbox"
-	"github.com/matyiu/eco-metrics/apps/device-agent/internal/app"
+	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/outbox"
+	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/app"
 )
 
 func main() {
