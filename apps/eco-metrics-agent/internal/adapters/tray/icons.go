@@ -60,7 +60,7 @@ func iconForState(state TrayState) []IconPixmap {
 	switch state {
 	case TrayStateRunning:
 		return buildCircleIcon(0x10, 0xb9, 0x81) // emerald-500
-	case TrayStatePaused:
+	case TrayStatePaused, TrayStateSuspended:
 		return buildCircleIcon(0xf5, 0x9e, 0x0b) // amber-500
 	case TrayStateSetupRequired:
 		return buildCircleIcon(0x3b, 0x82, 0xf6) // blue-500

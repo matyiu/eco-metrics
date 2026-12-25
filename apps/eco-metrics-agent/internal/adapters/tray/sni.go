@@ -38,6 +38,7 @@ type TrayState string
 const (
 	TrayStateRunning       TrayState = "RUNNING"
 	TrayStatePaused        TrayState = "PAUSED"
+	TrayStateSuspended     TrayState = "SUSPENDED"
 	TrayStateUnreachable   TrayState = "UNREACHABLE"
 	TrayStateSetupRequired TrayState = "SETUP_REQUIRED"
 )
@@ -356,6 +357,8 @@ func stateLabel(state TrayState) string {
 		return "Running"
 	case TrayStatePaused:
 		return "Paused"
+	case TrayStateSuspended:
+		return "Suspended"
 	case TrayStateSetupRequired:
 		return "Setup Required"
 	default:
@@ -364,7 +367,8 @@ func stateLabel(state TrayState) string {
 }
 
 func menuItemsForState(state TrayState) []MenuItem {
-	reachable := state == TrayStateRunning || state == TrayStatePaused
+	reachable := state == TrayStateRunning || state == TrayStatePaused || state == TrayStateSuspended
+	canPause := state == TrayStateRunning || state == TrayStatePaused
 	pauseLabel := "Pause Sampling"
 	if state == TrayStatePaused {
 		pauseLabel = "Resume Sampling"
@@ -399,7 +403,7 @@ func menuItemsForState(state TrayState) []MenuItem {
 		}, Children: []dbus.Variant{}},
 		{ID: menuIDPause, Properties: map[string]dbus.Variant{
 			"label":   dbus.MakeVariant(pauseLabel),
-			"enabled": dbus.MakeVariant(reachable),
+			"enabled": dbus.MakeVariant(canPause),
 			"visible": dbus.MakeVariant(true),
 		}, Children: []dbus.Variant{}},
 		{ID: menuIDStop, Properties: map[string]dbus.Variant{

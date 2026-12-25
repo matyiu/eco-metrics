@@ -138,8 +138,14 @@ function renderStatus(res) {
   priv.textContent = st.privilegeMode || state.privilegeMode;
 
   const isPaused = st.state === "PAUSED";
+  const isSuspended = st.state === "SUSPENDED";
+  const isStopping = st.state === "STOPPING" || st.state === "STOPPED";
   if (isPaused) {
     setBadge("paused", "Paused", ICONS.pause);
+  } else if (isSuspended) {
+    setBadge("paused", "Suspended", ICONS.pause);
+  } else if (isStopping) {
+    setBadge("unreachable", "Stopping", ICONS.off);
   } else {
     setBadge("running", st.state === "RUNNING" ? "Running" : st.state, ICONS.check);
   }
@@ -148,13 +154,13 @@ function renderStatus(res) {
   oldest.textContent = st.oldestPendingAt ? formatTimestamp(st.oldestPendingAt) : "None";
   lastSync.textContent = formatTimestamp(st.lastSyncTime);
 
-  btnSync.disabled = false;
-  btnPause.disabled = false;
+  btnSync.disabled = isStopping;
+  btnPause.disabled = isSuspended || isStopping;
   pauseLabel.textContent = isPaused ? "Resume" : "Pause";
   pauseIcon.innerHTML = isPaused
     ? `<polygon points="6 4 20 12 6 20 6 4"/>`
     : `<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>`;
-  btnStop.disabled = false;
+  btnStop.disabled = isStopping;
   btnStart.classList.add("hidden");
   renderSensorHealth(st.sensorHealth);
 }

@@ -131,6 +131,10 @@ func runTray(args []string) int {
 		switch st.State {
 		case domain.StatePaused:
 			sni.UpdateState(tray.TrayStatePaused, detail)
+		case domain.StateSuspended:
+			sni.UpdateState(tray.TrayStateSuspended, detail)
+		case domain.StateStopping, domain.StateStopped:
+			sni.UpdateState(tray.TrayStateUnreachable, "Agent daemon is stopping")
 		default:
 			sni.UpdateState(tray.TrayStateRunning, detail)
 		}
