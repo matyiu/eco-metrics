@@ -104,6 +104,12 @@ describe('resolveCountryFromSignals', () => {
     ).toEqual({ countryCode: 'PL', vpnMismatch: true });
   });
 
+  it('prioritizes timezone over both locale and geoIp when timezone differs from locale', () => {
+    expect(
+      resolveCountryFromSignals({ timezone: 'Europe/Berlin', locale: 'es-ES' }, 'ES'),
+    ).toEqual({ countryCode: 'DE', vpnMismatch: true });
+  });
+
   it('prioritizes locale when timezone is unknown and geoIp disagrees', () => {
     expect(resolveCountryFromSignals({ locale: 'fr-FR' }, 'DE')).toEqual({
       countryCode: 'FR',

@@ -158,15 +158,14 @@ export function resolveCountryFromSignals(
   const localHint = tzCountry ?? localeCountry;
 
   if (normalizedIp && localHint) {
-    const matchesAnyLocal = normalizedIp === tzCountry || normalizedIp === localeCountry;
-    if (!matchesAnyLocal) {
+    if (normalizedIp !== localHint) {
       return { countryCode: localHint, vpnMismatch: true };
     }
     return { countryCode: normalizedIp, vpnMismatch: false };
   }
 
   return {
-    countryCode: normalizedIp ?? localHint ?? defaultCountryCode.trim().toUpperCase(),
+    countryCode: localHint ?? normalizedIp ?? defaultCountryCode.trim().toUpperCase(),
     vpnMismatch: false,
   };
 }
