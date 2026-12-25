@@ -183,3 +183,67 @@ func TestAgentBootstrapServesIPCAndHandlesStop(t *testing.T) {
 		t.Fatal("timed out waiting for AgentBootstrap to exit after IPC Stop")
 	}
 }
+
+func TestAgentBootstrapFirstRunHandoff(t *testing.T) {
+	dir := t.TempDir()
+	paths := outbox.Paths{
+		ConfigFile:   filepath.Join(dir, "config.json"),
+		DeviceIDFile: filepath.Join(dir, "device_id"),
+		OutboxDB:     filepath.Join(dir, "outbox.db"),
+		IPCSocket:    filepath.Join(dir, "agent.sock"),
+	}
+
+	store := outbox.NewConfigStore(paths.ConfigFile)
+	exists, err := store.Exists()
+	if err != nil || exists {
+		t.Fatalf("expected config not to exist initially, exists=%v err=%v", exists, err)
+	}
+
+	newOpts := func() BootstrapOptions {
+		return BootstrapOptions{
+			PrivilegeMode: domain.PrivilegeUnprivilegedFallback,
+			Paths:         &paths,
+			ReadHardware:  func() domain.HardwareProfile { return domain.HardwareProfile{CPUModel: "Test CPU"} },
+			ReadSMBIOS:    func() (string, error) { return "", errors.New("denied") },
+			ReadMachineID: func() (string, error) { return "machine-firstrun", nil },
+		}
+	}
+
+	b1 := NewAgentBootstrap(newOpts())
+	if err := b1.Start(context.Background()); !errors.Is(err, outbox.ErrConfigNotFound) {
+		t.Fatalf("expected ErrConfigNotFound before setup, got %v", err)
+	}
+
+	if err := store.Save(domain.DefaultAgentConfig()); err != nil {
+		t.Fatalf("simulate setup save: %v", err)
+	}
+	if exists, err := store.Exists(); err != nil || !exists {
+		t.Fatalf("expected config to exist after setup save, exists=%v err=%v", exists, err)
+	}
+
+	b2 := NewAgentBootstrap(newOpts())
+	done := make(chan error, 1)
+	go func() {
+		done <- b2.Start(context.Background())
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for b2.State() != domain.StateRunning && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if b2.State() != domain.StateRunning {
+		t.Fatalf("expected RUNNING after setup, got %s", b2.State())
+	}
+
+	client := ipc.NewClient(paths.IPCSocket, 2*time.Second)
+	st, err := client.Status(context.Background())
+	if err != nil || st.State != domain.StateRunning {
+		t.Fatalf("expected RUNNING via IPC after setup, got %+v (err=%v)", st, err)
+	}
+	if _, err := client.Stop(context.Background()); err != nil {
+		t.Fatalf("IPC Stop: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("expected clean exit after Stop, got %v", err)
+	}
+}

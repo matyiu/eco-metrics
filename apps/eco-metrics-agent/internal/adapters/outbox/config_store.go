@@ -31,6 +31,18 @@ func (s *ConfigStore) Path() string {
 	return s.path
 }
 
+// Exists reports whether config.json is present on disk.
+func (s *ConfigStore) Exists() (bool, error) {
+	_, err := os.Stat(s.path)
+	if err == nil {
+		return true, nil
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return false, fmt.Errorf("stat config %q: %w", s.path, err)
+}
+
 // Load reads and validates config.json. If the file does not exist, it returns
 // ErrConfigNotFound without creating a default file.
 func (s *ConfigStore) Load() (domain.AgentConfig, error) {
