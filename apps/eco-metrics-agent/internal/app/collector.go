@@ -35,8 +35,9 @@ type CollectorOptions struct {
 	PrivilegeMode  domain.PrivilegeMode
 	TickInterval   time.Duration
 	WindowInterval time.Duration
-	SampleTimeout  time.Duration
-	LifecycleCh    <-chan domain.LifecycleSignal
+	SampleTimeout     time.Duration
+	SleepGapThreshold time.Duration
+	LifecycleCh       <-chan domain.LifecycleSignal
 	StatusCh       <-chan chan domain.AgentStatus
 	SyncNotifyCh   chan<- struct{}
 	LastSyncTimeFn func() *string
@@ -55,9 +56,10 @@ type Collector struct {
 	privilegeMode  domain.PrivilegeMode
 	tickInterval   time.Duration
 	windowInterval time.Duration
-	ticksPerWindow int
-	sampleTimeout  time.Duration
-	lifecycleCh    <-chan domain.LifecycleSignal
+	ticksPerWindow    int
+	sampleTimeout     time.Duration
+	sleepGapThreshold time.Duration
+	lifecycleCh       <-chan domain.LifecycleSignal
 	statusCh       <-chan chan domain.AgentStatus
 	syncNotifyCh   chan<- struct{}
 	lastSyncTimeFn func() *string
@@ -66,6 +68,7 @@ type Collector struct {
 
 	state         domain.AgentLifecycleState
 	window        *domain.SamplingWindow
+	lastTickWall  time.Time
 	sensorHealth  map[string]domain.SensorHealth
 	lastCUPSJobID string
 }
@@ -93,6 +96,11 @@ func NewCollector(opts CollectorOptions) *Collector {
 		}
 	}
 
+	sleepGapThreshold := opts.SleepGapThreshold
+	if sleepGapThreshold <= 0 {
+		sleepGapThreshold = max(3*tick, 30*time.Second)
+	}
+
 	nowFn := opts.Now
 	if nowFn == nil {
 		nowFn = time.Now
@@ -103,24 +111,25 @@ func NewCollector(opts CollectorOptions) *Collector {
 	}
 
 	c := &Collector{
-		sensors:        opts.Sensors,
-		outbox:         opts.Outbox,
-		identity:       opts.Identity,
-		hardware:       opts.Hardware,
-		configFn:       opts.ConfigFn,
-		privilegeMode:  opts.PrivilegeMode,
-		tickInterval:   tick,
-		windowInterval: winInterval,
-		ticksPerWindow: ticksPerWindow,
-		sampleTimeout:  sampleTimeout,
-		lifecycleCh:    opts.LifecycleCh,
-		statusCh:       opts.StatusCh,
-		syncNotifyCh:   opts.SyncNotifyCh,
-		lastSyncTimeFn: opts.LastSyncTimeFn,
-		now:            nowFn,
-		logger:         logger,
-		state:          domain.StateRunning,
-		sensorHealth:   make(map[string]domain.SensorHealth),
+		sensors:           opts.Sensors,
+		outbox:            opts.Outbox,
+		identity:          opts.Identity,
+		hardware:          opts.Hardware,
+		configFn:          opts.ConfigFn,
+		privilegeMode:     opts.PrivilegeMode,
+		tickInterval:      tick,
+		windowInterval:    winInterval,
+		ticksPerWindow:    ticksPerWindow,
+		sampleTimeout:     sampleTimeout,
+		sleepGapThreshold: sleepGapThreshold,
+		lifecycleCh:       opts.LifecycleCh,
+		statusCh:          opts.StatusCh,
+		syncNotifyCh:      opts.SyncNotifyCh,
+		lastSyncTimeFn:    opts.LastSyncTimeFn,
+		now:               nowFn,
+		logger:            logger,
+		state:             domain.StateRunning,
+		sensorHealth:      make(map[string]domain.SensorHealth),
 	}
 	c.window = c.newWindow()
 	return c
@@ -177,26 +186,31 @@ func (c *Collector) handleLifecycle(sig domain.LifecycleSignal) (shouldExit bool
 	switch sig {
 	case domain.SignalSleep:
 		c.window = nil
+		c.lastTickWall = time.Time{}
 		c.state = domain.StateSuspended
 		c.logger.Info("collector suspended; partial window discarded")
 	case domain.SignalWake:
 		if c.state == domain.StateSuspended {
 			c.window = c.newWindow()
+			c.lastTickWall = c.now().UTC()
 			c.state = domain.StateRunning
 			c.logger.Info("collector resumed after wake with fresh window")
 		}
 	case domain.SignalPause:
 		c.window = nil
+		c.lastTickWall = time.Time{}
 		c.state = domain.StatePaused
 		c.logger.Info("collector paused; partial window discarded")
 	case domain.SignalResume:
 		if c.state == domain.StatePaused {
 			c.window = c.newWindow()
+			c.lastTickWall = c.now().UTC()
 			c.state = domain.StateRunning
 			c.logger.Info("collector resumed with fresh window")
 		}
 	case domain.SignalStop:
 		c.window = nil
+		c.lastTickWall = time.Time{}
 		c.state = domain.StateStopping
 		c.logger.Info("collector stopping; partial window discarded")
 		return true
@@ -208,6 +222,18 @@ func (c *Collector) handleTick(ctx context.Context) {
 	if c.state != domain.StateRunning || c.window == nil || c.sensors == nil {
 		return
 	}
+
+	nowWall := c.now().UTC()
+	if !c.lastTickWall.IsZero() && nowWall.Sub(c.lastTickWall) > c.sleepGapThreshold {
+		c.logger.Warn("wall-clock jump detected; discarding partial window to exclude suspend gap",
+			"gap", nowWall.Sub(c.lastTickWall).String(),
+			"threshold", c.sleepGapThreshold.String(),
+		)
+		c.window = c.newWindow()
+		c.lastTickWall = nowWall
+		return
+	}
+	c.lastTickWall = nowWall
 
 	var cfg domain.AgentConfig
 	if c.configFn != nil {

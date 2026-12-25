@@ -217,3 +217,98 @@ func TestCollector_PauseSleepDiscardPartialWindow(t *testing.T) {
 		t.Fatal("collector did not exit on SignalStop")
 	}
 }
+
+func TestCollector_WallClockJumpDiscardsPartialWindow(t *testing.T) {
+	ob := &fakeOutbox{}
+	sensors := &fakeSensors{reading: domain.TickReading{ActiveUser: "tester"}}
+
+	var mu sync.Mutex
+	currentTime := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	nowFn := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return currentTime
+	}
+
+	col := NewCollector(CollectorOptions{
+		Sensors:           sensors,
+		Outbox:            ob,
+		ConfigFn:          func() domain.AgentConfig { return domain.AgentConfig{ClientID: "demo", AFKThresholdSec: 300} },
+		TickInterval:      10 * time.Millisecond,
+		WindowInterval:    20 * time.Millisecond, // 2 ticks per window
+		SleepGapThreshold: 5 * time.Second,
+		Now:               nowFn,
+	})
+
+	ctx := context.Background()
+	// First tick populates partial window (1/2 ticks).
+	col.handleTick(ctx)
+	if col.window.Ticks() != 1 || ob.count() != 0 {
+		t.Fatalf("expected partial window 1/2 and 0 frozen events, got ticks=%d events=%d", col.window.Ticks(), ob.count())
+	}
+
+	// Simulate laptop suspend: wall clock jumps forward by 2 minutes (> 5s threshold).
+	mu.Lock()
+	currentTime = currentTime.Add(2 * time.Minute)
+	mu.Unlock()
+
+	col.handleTick(ctx)
+	if col.window.Ticks() != 0 || ob.count() != 0 {
+		t.Fatalf("expected partial window discarded after wall-clock jump, got ticks=%d events=%d", col.window.Ticks(), ob.count())
+	}
+
+	// Two normal ticks after wake should now freeze exactly one clean event.
+	mu.Lock()
+	currentTime = currentTime.Add(10 * time.Millisecond)
+	mu.Unlock()
+	col.handleTick(ctx)
+	mu.Lock()
+	currentTime = currentTime.Add(10 * time.Millisecond)
+	mu.Unlock()
+	col.handleTick(ctx)
+	if ob.count() != 1 {
+		t.Fatalf("expected 1 frozen event after full post-wake window, got %d", ob.count())
+	}
+}
+
+func TestCollector_PreservesFrozenOutboxAcrossLifecycleTransitions(t *testing.T) {
+	ob := &fakeOutbox{}
+	sensors := &fakeSensors{reading: domain.TickReading{ActiveUser: "tester"}}
+	col := NewCollector(CollectorOptions{
+		Sensors:        sensors,
+		Outbox:         ob,
+		ConfigFn:       func() domain.AgentConfig { return domain.AgentConfig{ClientID: "demo", AFKThresholdSec: 300} },
+		TickInterval:   10 * time.Millisecond,
+		WindowInterval: 20 * time.Millisecond, // 2 ticks per window
+	})
+
+	ctx := context.Background()
+	// Freeze 1 complete event.
+	col.handleTick(ctx)
+	col.handleTick(ctx)
+	if ob.count() != 1 {
+		t.Fatalf("expected 1 frozen event, got %d", ob.count())
+	}
+
+	// Accumulate 1/2 tick of a partial window, then Sleep -> Wake -> partial -> Pause -> Resume -> partial -> Stop.
+	col.handleTick(ctx)
+	col.handleLifecycle(domain.SignalSleep)
+	if col.window != nil || col.state != domain.StateSuspended {
+		t.Fatalf("expected nil window and SUSPENDED state, got window=%v state=%s", col.window, col.state)
+	}
+	col.handleLifecycle(domain.SignalWake)
+	col.handleTick(ctx)
+	col.handleLifecycle(domain.SignalPause)
+	if col.window != nil || col.state != domain.StatePaused {
+		t.Fatalf("expected nil window and PAUSED state, got window=%v state=%s", col.window, col.state)
+	}
+	col.handleLifecycle(domain.SignalResume)
+	col.handleTick(ctx)
+	shouldExit := col.handleLifecycle(domain.SignalStop)
+	if !shouldExit || col.window != nil || col.state != domain.StateStopping {
+		t.Fatalf("expected exit=true, nil window, STOPPING state; got exit=%v window=%v state=%s", shouldExit, col.window, col.state)
+	}
+	if ob.count() != 1 {
+		t.Fatalf("expected frozen event preserved and all partial windows discarded, got %d events", ob.count())
+	}
+}
