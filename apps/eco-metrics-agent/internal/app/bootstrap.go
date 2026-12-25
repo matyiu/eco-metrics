@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/gateway"
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/ipc"
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/linux"
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/outbox"
@@ -26,6 +27,7 @@ type BootstrapOptions struct {
 	ReadSMBIOS     func() (string, error)
 	ReadMachineID  func() (string, error)
 	Sensors        domain.SensorSuite
+	Sender         domain.TelemetrySender
 	TickInterval   time.Duration
 	WindowInterval time.Duration
 	Logger         *slog.Logger
@@ -74,6 +76,9 @@ func NewAgentBootstrap(opts BootstrapOptions) *AgentBootstrap {
 	}
 	if opts.Sensors == nil {
 		opts.Sensors = linux.NewStubSensorSuite()
+	}
+	if opts.Sender == nil {
+		opts.Sender = gateway.NewHTTPClient(gateway.DefaultHTTPTimeout)
 	}
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
@@ -166,7 +171,18 @@ func (b *AgentBootstrap) Start(ctx context.Context) error {
 	control := NewAgentControl(cfg, b.opts.PrivilegeMode, store, logger)
 	lifecycleCh := make(chan domain.LifecycleSignal, 8)
 	statusCh := make(chan chan domain.AgentStatus, 8)
+	newEventCh := make(chan struct{}, 1)
 	control.AttachCollector(lifecycleCh, statusCh)
+
+	bgSender := NewBackgroundSender(BackgroundSenderOptions{
+		Sender:       b.opts.Sender,
+		Outbox:       outboxQueue,
+		ConfigFn:     control.Config,
+		NewEventCh:   newEventCh,
+		ManualSyncCh: control.SyncNotifyChan(),
+		Logger:       logger,
+	})
+	control.SetLastSyncTimeFn(bgSender.LastSyncTime)
 
 	collector := NewCollector(CollectorOptions{
 		Sensors:        b.opts.Sensors,
@@ -179,7 +195,8 @@ func (b *AgentBootstrap) Start(ctx context.Context) error {
 		WindowInterval: windowInterval,
 		LifecycleCh:    lifecycleCh,
 		StatusCh:       statusCh,
-		SyncNotifyCh:   control.syncNotifyCh,
+		SyncNotifyCh:   newEventCh,
+		LastSyncTimeFn: bgSender.LastSyncTime,
 		Logger:         logger,
 	})
 
@@ -189,10 +206,18 @@ func (b *AgentBootstrap) Start(ctx context.Context) error {
 		collectorDone <- collector.Run(collectorCtx)
 	}()
 
+	senderCtx, cancelSender := context.WithCancel(context.Background())
+	senderDone := make(chan error, 1)
+	go func() {
+		senderDone <- bgSender.Run(senderCtx)
+	}()
+
 	ipcServer := ipc.NewServer(paths.IPCSocket, b.opts.PrivilegeMode, control, logger)
 	if err := ipcServer.Listen(); err != nil {
 		cancelCollector()
+		cancelSender()
 		<-collectorDone
+		<-senderDone
 		_ = outboxQueue.Close()
 		b.state.Store(domain.StateStopped)
 		return fmt.Errorf("start ipc server: %w", err)
@@ -229,7 +254,9 @@ func (b *AgentBootstrap) Start(ctx context.Context) error {
 		reason = "ipc stop"
 	case serveErr := <-ipcDone:
 		cancelCollector()
+		cancelSender()
 		<-collectorDone
+		<-senderDone
 		_ = outboxQueue.Close()
 		if serveErr != nil {
 			b.state.Store(domain.StateStopped)
@@ -243,10 +270,16 @@ func (b *AgentBootstrap) Start(ctx context.Context) error {
 	logger.Info("ecometrics-agent stopping", "reason", reason)
 
 	cancelCollector()
+	cancelSender()
 	select {
 	case <-collectorDone:
 	case <-time.After(3 * time.Second):
 		logger.Warn("timed out waiting for collector shutdown")
+	}
+	select {
+	case <-senderDone:
+	case <-time.After(3 * time.Second):
+		logger.Warn("timed out waiting for background sender shutdown")
 	}
 
 	if err := outboxQueue.Close(); err != nil {

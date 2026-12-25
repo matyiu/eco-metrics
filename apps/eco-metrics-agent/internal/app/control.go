@@ -24,13 +24,14 @@ type AgentControl struct {
 	oldestPendingAt *string
 	lastSyncTime    *string
 
-	store        *outbox.ConfigStore
-	logger       *slog.Logger
-	syncNotifyCh chan struct{}
-	lifecycleCh  chan<- domain.LifecycleSignal
-	statusCh     chan<- chan domain.AgentStatus
-	stopCh       chan struct{}
-	stopOnce     sync.Once
+	store          *outbox.ConfigStore
+	logger         *slog.Logger
+	syncNotifyCh   chan struct{} // reserved for manual POST /v1/sync wakeups (bypasses backoff)
+	lastSyncTimeFn func() *string
+	lifecycleCh    chan<- domain.LifecycleSignal
+	statusCh       chan<- chan domain.AgentStatus
+	stopCh         chan struct{}
+	stopOnce       sync.Once
 }
 
 // NewAgentControl builds an AgentControl initialized with the active config and privilege mode.
@@ -85,6 +86,13 @@ func (c *AgentControl) AttachCollector(lifecycleCh chan<- domain.LifecycleSignal
 	c.mu.Unlock()
 }
 
+// SetLastSyncTimeFn attaches BackgroundSender's live lastSyncTime reader for fallback status snapshots.
+func (c *AgentControl) SetLastSyncTimeFn(fn func() *string) {
+	c.mu.Lock()
+	c.lastSyncTimeFn = fn
+	c.mu.Unlock()
+}
+
 // Status returns a read-only snapshot matching GET /v1/status (UC-06).
 // When attached to Collector, queries statusCh with a 5s timeout (short-circuiting immediately on shutdown).
 func (c *AgentControl) Status() domain.AgentStatus {
@@ -127,7 +135,9 @@ func (c *AgentControl) cachedStatus() domain.AgentStatus {
 		v := *c.oldestPendingAt
 		oldestCopy = &v
 	}
-	if c.lastSyncTime != nil {
+	if c.lastSyncTimeFn != nil {
+		lastCopy = c.lastSyncTimeFn()
+	} else if c.lastSyncTime != nil {
 		v := *c.lastSyncTime
 		lastCopy = &v
 	}

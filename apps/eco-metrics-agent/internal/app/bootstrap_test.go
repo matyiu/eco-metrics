@@ -3,7 +3,10 @@ package app
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -122,6 +125,7 @@ func TestAgentBootstrapServesIPCAndHandlesStop(t *testing.T) {
 		ReadHardware:   func() domain.HardwareProfile { return domain.HardwareProfile{CPUModel: "Ryzen 7"} },
 		ReadSMBIOS:     func() (string, error) { return "", errors.New("denied") },
 		ReadMachineID:  func() (string, error) { return "machine-ipc", nil },
+		Sender:         newFakeSender(func(int, string, domain.TelemetryEvent) domain.SendResult { return domain.SendResult{Outcome: domain.SendRetryableError, StatusCode: 503} }),
 		TickInterval:   20 * time.Millisecond,
 		WindowInterval: 40 * time.Millisecond,
 	})
@@ -260,5 +264,90 @@ func TestAgentBootstrapFirstRunHandoff(t *testing.T) {
 	}
 	if err := <-done; err != nil {
 		t.Fatalf("expected clean exit after Stop, got %v", err)
+	}
+}
+
+func TestAgentBootstrapDrainsOutboxAndManualSyncUpdatesLastSync(t *testing.T) {
+	var healthy atomic.Bool
+	var accepted atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/telemetry/events" {
+			http.NotFound(w, r)
+			return
+		}
+		if !healthy.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		accepted.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"status":"accepted"}`))
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	paths := outbox.Paths{
+		ConfigFile:   filepath.Join(dir, "config.json"),
+		DeviceIDFile: filepath.Join(dir, "device_id"),
+		OutboxDB:     filepath.Join(dir, "outbox.db"),
+		IPCSocket:    filepath.Join(dir, "agent.sock"),
+	}
+
+	cfg := domain.DefaultAgentConfig()
+	cfg.GatewayURL = srv.URL
+	store := outbox.NewConfigStore(paths.ConfigFile)
+	if err := store.Save(cfg); err != nil {
+		t.Fatalf("seed config: %v", err)
+	}
+
+	b := NewAgentBootstrap(BootstrapOptions{
+		PrivilegeMode:  domain.PrivilegeUnprivilegedFallback,
+		Paths:          &paths,
+		ReadHardware:   func() domain.HardwareProfile { return domain.HardwareProfile{CPUModel: "Ryzen 7"} },
+		ReadSMBIOS:     func() (string, error) { return "", errors.New("denied") },
+		ReadMachineID:  func() (string, error) { return "machine-sync", nil },
+		TickInterval:   20 * time.Millisecond,
+		WindowInterval: 40 * time.Millisecond,
+	})
+
+	done := make(chan error, 1)
+	go func() {
+		done <- b.Start(context.Background())
+	}()
+
+	waitUntil(t, 2*time.Second, func() bool { return b.State() == domain.StateRunning })
+	client := ipc.NewClient(paths.IPCSocket, 2*time.Second)
+	ctx := context.Background()
+
+	// While gateway is returning 503, events accumulate and lastSyncTime stays nil.
+	waitUntil(t, 2*time.Second, func() bool {
+		st, err := client.Status(ctx)
+		return err == nil && st.PendingCount >= 1
+	})
+	st, err := client.Status(ctx)
+	if err != nil {
+		t.Fatalf("IPC Status while unhealthy: %v", err)
+	}
+	if st.LastSyncTime != nil {
+		t.Fatalf("expected nil lastSyncTime before gateway recovers, got %v", *st.LastSyncTime)
+	}
+
+	// Bring gateway online and trigger manual sync to bypass the 10s backoff immediately.
+	healthy.Store(true)
+	if _, err := client.TriggerSync(ctx); err != nil {
+		t.Fatalf("IPC TriggerSync: %v", err)
+	}
+
+	waitUntil(t, 2*time.Second, func() bool {
+		st, err := client.Status(ctx)
+		return err == nil && accepted.Load() >= 1 && st.LastSyncTime != nil
+	})
+
+	if _, err := client.Stop(ctx); err != nil {
+		t.Fatalf("IPC Stop: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("expected clean exit after IPC Stop, got: %v", err)
 	}
 }
