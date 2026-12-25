@@ -177,6 +177,9 @@ function wireStatusControls() {
     const res = await appApi().TriggerSync();
     showBanner(res.ok ? "Manual sync triggered." : res.error || "Sync failed.", res.ok ? "success" : "error");
     await refreshStatus();
+    if (res.ok) {
+      setTimeout(refreshStatus, 600);
+    }
   });
 
   document.getElementById("btn-pause").addEventListener("click", async () => {
