@@ -123,3 +123,59 @@ func TestCpuSensor_UnavailableWhenEnergyUnreadable(t *testing.T) {
 		t.Fatalf("expected nil + UNAVAILABLE when energy_uj unreadable, got watts=%v health=%+v", watts, health)
 	}
 }
+
+func TestCpuSensor_FallsBackToMMIO(t *testing.T) {
+	base := t.TempDir()
+	writeRAPLDomain(t, base, "intel-rapl-mmio:0", "package-0", 10_000_000, 100_000_000, 0o644)
+
+	sensor := NewCpuSensorWithPaths(base, "")
+	t0 := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	if watts, health := sensor.Sample(t0); watts != nil || health.Status != domain.SensorStatusOK {
+		t.Fatalf("expected nil + OK on MMIO baseline, got watts=%v health=%+v", watts, health)
+	}
+
+	writeRAPLDomain(t, base, "intel-rapl-mmio:0", "package-0", 22_000_000, 100_000_000, 0o644)
+	watts, health := sensor.Sample(t0.Add(2 * time.Second))
+	if watts == nil || health.Status != domain.SensorStatusOK {
+		t.Fatalf("expected non-nil + OK from MMIO fallback, got watts=%v health=%+v", watts, health)
+	}
+	if math.Abs(*watts-6.0) > 1e-6 {
+		t.Fatalf("expected 6.0 W from MMIO fallback, got %.6f W", *watts)
+	}
+}
+
+func TestCpuSensor_FallsBackToAMDEnergyHwmon(t *testing.T) {
+	hwmon := t.TempDir()
+	dir := filepath.Join(hwmon, "hwmon3")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("mkdir hwmon3: %v", err)
+	}
+	write := func(name, val string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(val+"\n"), 0o644); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+	write("name", "amd_energy")
+	// Core counter (must be ignored when Esocket* exists)
+	write("energy1_label", "Ecore000")
+	write("energy1_input", "5000000")
+	// Socket counter
+	write("energy2_label", "Esocket0")
+	write("energy2_input", "10000000")
+
+	sensor := NewCpuSensorWithPaths(filepath.Join(t.TempDir(), "missing-powercap"), hwmon)
+	t0 := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	if watts, health := sensor.Sample(t0); watts != nil || health.Status != domain.SensorStatusOK {
+		t.Fatalf("expected nil + OK on amd_energy baseline, got watts=%v health=%+v", watts, health)
+	}
+
+	write("energy1_input", "99000000")
+	write("energy2_input", "35000000")
+	watts, health := sensor.Sample(t0.Add(2 * time.Second))
+	if watts == nil || health.Status != domain.SensorStatusOK {
+		t.Fatalf("expected non-nil + OK from amd_energy fallback, got watts=%v health=%+v", watts, health)
+	}
+	if math.Abs(*watts-12.5) > 1e-6 {
+		t.Fatalf("expected 12.5 W from amd_energy Esocket0 only, got %.6f W", *watts)
+	}
+}
