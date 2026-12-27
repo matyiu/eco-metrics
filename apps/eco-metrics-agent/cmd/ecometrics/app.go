@@ -107,6 +107,7 @@ func NewApp(mode string, privilegeMode domain.PrivilegeMode, paths outbox.Paths)
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	showAsDialogWindow(ctx)
 }
 
 func (a *App) callCtx() (context.Context, context.CancelFunc) {

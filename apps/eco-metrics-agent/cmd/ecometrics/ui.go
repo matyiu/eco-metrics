@@ -11,6 +11,7 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	wailslinux "github.com/wailsapp/wails/v2/pkg/options/linux"
 )
 
 //go:embed all:frontend
@@ -35,11 +36,15 @@ func runUI(args []string) int {
 	uiApp := NewApp(*mode, privilegeMode, paths)
 
 	err = wails.Run(&options.App{
-		Title:     "Eco-Metrics Agent",
-		Width:     560,
-		Height:    660,
-		MinWidth:  440,
-		MinHeight: 520,
+		Title:       "Eco-Metrics Agent",
+		Width:       560,
+		Height:      660,
+		MinWidth:    440,
+		MinHeight:   520,
+		StartHidden: true,
+		Linux: &wailslinux.Options{
+			ProgramName: "ecometrics-ui",
+		},
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
