@@ -271,6 +271,27 @@ func TestCollector_WallClockJumpDiscardsPartialWindow(t *testing.T) {
 	}
 }
 
+func TestMergeSessionAFK(t *testing.T) {
+	cases := []struct {
+		name      string
+		logindAFK bool
+		report    domain.SessionActivityReport
+		threshold int
+		want      bool
+	}{
+		{"logind already AFK wins even if inhibited", true, domain.SessionActivityReport{Inhibited: true}, 300, true},
+		{"inhibited prevents AFK", false, domain.SessionActivityReport{IdleSeconds: 999, ScreensaverActive: true, Inhibited: true}, 300, false},
+		{"screensaver active triggers AFK", false, domain.SessionActivityReport{ScreensaverActive: true}, 300, true},
+		{"idle >= threshold triggers AFK", false, domain.SessionActivityReport{IdleSeconds: 300}, 300, true},
+		{"idle < threshold stays active", false, domain.SessionActivityReport{IdleSeconds: 299}, 300, false},
+	}
+	for _, tc := range cases {
+		if got := mergeSessionAFK(tc.logindAFK, tc.report, tc.threshold); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestCollector_PreservesFrozenOutboxAcrossLifecycleTransitions(t *testing.T) {
 	ob := &fakeOutbox{}
 	sensors := &fakeSensors{reading: domain.TickReading{ActiveUser: "tester"}}

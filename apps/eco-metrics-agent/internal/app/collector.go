@@ -16,6 +16,8 @@ const (
 	DefaultTickInterval = 5 * time.Second
 	// DefaultWindowInterval is the fixed 5-minute aggregation window per Contracts - Phase 2 §1.
 	DefaultWindowInterval = 300 * time.Second
+	// DefaultSessionActivityMaxAge bounds how long a tray-reported idle snapshot stays fresh.
+	DefaultSessionActivityMaxAge = 30 * time.Second
 )
 
 // OutboxQueue is the persistence port used by Collector (and BackgroundSender in Task 4).
@@ -38,11 +40,12 @@ type CollectorOptions struct {
 	SampleTimeout     time.Duration
 	SleepGapThreshold time.Duration
 	LifecycleCh       <-chan domain.LifecycleSignal
-	StatusCh       <-chan chan domain.AgentStatus
-	SyncNotifyCh   chan<- struct{}
-	LastSyncTimeFn func() *string
-	Now            func() time.Time
-	Logger         *slog.Logger
+	StatusCh          <-chan chan domain.AgentStatus
+	SyncNotifyCh      chan<- struct{}
+	LastSyncTimeFn    func() *string
+	SessionActivityFn func(now time.Time, maxAge time.Duration) (domain.SessionActivityReport, bool)
+	Now               func() time.Time
+	Logger            *slog.Logger
 }
 
 // Collector is the single-owner CSP loop (ADR-05) for AgentLifecycleState,
@@ -60,11 +63,12 @@ type Collector struct {
 	sampleTimeout     time.Duration
 	sleepGapThreshold time.Duration
 	lifecycleCh       <-chan domain.LifecycleSignal
-	statusCh       <-chan chan domain.AgentStatus
-	syncNotifyCh   chan<- struct{}
-	lastSyncTimeFn func() *string
-	now            func() time.Time
-	logger         *slog.Logger
+	statusCh          <-chan chan domain.AgentStatus
+	syncNotifyCh      chan<- struct{}
+	lastSyncTimeFn    func() *string
+	sessionActivityFn func(now time.Time, maxAge time.Duration) (domain.SessionActivityReport, bool)
+	now               func() time.Time
+	logger            *slog.Logger
 
 	state         domain.AgentLifecycleState
 	window        *domain.SamplingWindow
@@ -126,6 +130,7 @@ func NewCollector(opts CollectorOptions) *Collector {
 		statusCh:          opts.StatusCh,
 		syncNotifyCh:      opts.SyncNotifyCh,
 		lastSyncTimeFn:    opts.LastSyncTimeFn,
+		sessionActivityFn: opts.SessionActivityFn,
 		now:               nowFn,
 		logger:            logger,
 		state:             domain.StateRunning,
@@ -248,6 +253,12 @@ func (c *Collector) handleTick(ctx context.Context) {
 		maps.Copy(c.sensorHealth, reading.SensorHealth)
 	}
 
+	if c.sessionActivityFn != nil {
+		if report, ok := c.sessionActivityFn(nowWall, DefaultSessionActivityMaxAge); ok {
+			reading.IsAFK = mergeSessionAFK(reading.IsAFK, report, cfg.AFKThresholdSec)
+		}
+	}
+
 	c.window.AddTick(reading)
 	if !c.window.IsFull() {
 		return
@@ -311,4 +322,22 @@ func (c *Collector) buildStatus() domain.AgentStatus {
 
 func (c *Collector) newWindow() *domain.SamplingWindow {
 	return domain.NewSamplingWindow(int(c.windowInterval.Seconds()), c.ticksPerWindow)
+}
+
+// mergeSessionAFK combines systemd-logind's AFK hint with a fresh user-session idle report.
+// When inhibited (e.g., video playback / presentation), non-locked idle does not count as AFK.
+func mergeSessionAFK(logindAFK bool, report domain.SessionActivityReport, afkThresholdSec int) bool {
+	if logindAFK {
+		return true
+	}
+	if report.Inhibited {
+		return false
+	}
+	if report.ScreensaverActive {
+		return true
+	}
+	if afkThresholdSec > 0 && report.IdleSeconds >= uint64(afkThresholdSec) {
+		return true
+	}
+	return false
 }

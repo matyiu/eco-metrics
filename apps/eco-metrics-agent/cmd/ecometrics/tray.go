@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/ipc"
+	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/linux"
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/outbox"
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/tray"
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/domain"
@@ -114,11 +115,18 @@ func runTray(args []string) int {
 
 	logger.Info("ecometrics tray started", "mode", mode, "socket", paths.IPCSocket, "pollInterval", *pollInterval)
 
+	idleProbe := linux.NewUserIdleProbe()
+
 	pollOnce := func() {
 		exists, err := configStore.Exists()
 		if err == nil && !exists {
 			sni.UpdateState(tray.TrayStateSetupRequired, "Initial configuration required")
 			return
+		}
+		if report, ok := idleProbe.Sample(ctx); ok {
+			if _, err := ipcClient.ReportSessionActivity(ctx, report); err != nil {
+				logger.Debug("failed to report user session activity", "error", err)
+			}
 		}
 		st, err := ipcClient.Status(ctx)
 		if err != nil {

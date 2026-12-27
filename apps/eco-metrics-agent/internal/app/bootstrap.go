@@ -207,9 +207,10 @@ func (b *AgentBootstrap) Start(ctx context.Context) error {
 		WindowInterval: windowInterval,
 		LifecycleCh:    lifecycleCh,
 		StatusCh:       statusCh,
-		SyncNotifyCh:   newEventCh,
-		LastSyncTimeFn: bgSender.LastSyncTime,
-		Logger:         logger,
+		SyncNotifyCh:      newEventCh,
+		LastSyncTimeFn:    bgSender.LastSyncTime,
+		SessionActivityFn: control.LatestSessionActivity,
+		Logger:            logger,
 	})
 
 	collectorCtx, cancelCollector := context.WithCancel(context.Background())
