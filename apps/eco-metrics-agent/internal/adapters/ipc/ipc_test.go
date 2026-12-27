@@ -16,11 +16,19 @@ import (
 )
 
 type fakeService struct {
-	mu      sync.Mutex
-	cfg     domain.AgentConfig
-	state   domain.AgentLifecycleState
-	synced  int
-	stopped bool
+	mu       sync.Mutex
+	cfg      domain.AgentConfig
+	state    domain.AgentLifecycleState
+	synced   int
+	stopped  bool
+	activity *domain.SessionActivityReport
+}
+
+func (f *fakeService) ReportSessionActivity(report domain.SessionActivityReport) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	cp := report
+	f.activity = &cp
 }
 
 func (f *fakeService) Status() domain.AgentStatus {
@@ -230,5 +238,30 @@ func TestIPCServer_StaleSocketRecoveryAndUnreachableClient(t *testing.T) {
 	_, err = client.Status(context.Background())
 	if !errors.Is(err, ErrUnreachable) {
 		t.Fatalf("expected ErrUnreachable, got %v", err)
+	}
+}
+
+func TestIPCServerAndClient_ReportSessionActivity(t *testing.T) {
+	svc := &fakeService{cfg: domain.DefaultAgentConfig(), state: domain.StateRunning}
+	sock, _ := startTestServer(t, svc)
+	client := NewClient(sock, 2*time.Second)
+
+	resp, err := client.ReportSessionActivity(context.Background(), domain.SessionActivityReport{
+		IdleSeconds:       312,
+		ScreensaverActive: false,
+		Inhibited:         false,
+		Source:            "x11_screensaver",
+	})
+	if err != nil {
+		t.Fatalf("ReportSessionActivity: %v", err)
+	}
+	if !resp.Accepted {
+		t.Fatalf("expected Accepted=true")
+	}
+	svc.mu.Lock()
+	got := svc.activity
+	svc.mu.Unlock()
+	if got == nil || got.IdleSeconds != 312 || got.Source != "x11_screensaver" {
+		t.Fatalf("unexpected stored activity: %+v", got)
 	}
 }

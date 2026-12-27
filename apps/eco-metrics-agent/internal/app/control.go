@@ -24,14 +24,16 @@ type AgentControl struct {
 	oldestPendingAt *string
 	lastSyncTime    *string
 
-	store          *outbox.ConfigStore
-	logger         *slog.Logger
-	syncNotifyCh   chan struct{} // reserved for manual POST /v1/sync wakeups (bypasses backoff)
-	lastSyncTimeFn func() *string
-	lifecycleCh    chan<- domain.LifecycleSignal
-	statusCh       chan<- chan domain.AgentStatus
-	stopCh         chan struct{}
-	stopOnce       sync.Once
+	store           *outbox.ConfigStore
+	logger          *slog.Logger
+	syncNotifyCh    chan struct{} // reserved for manual POST /v1/sync wakeups (bypasses backoff)
+	lastSyncTimeFn  func() *string
+	lifecycleCh     chan<- domain.LifecycleSignal
+	statusCh        chan<- chan domain.AgentStatus
+	stopCh          chan struct{}
+	stopOnce        sync.Once
+	lastActivity    *domain.SessionActivityReport
+	lastActivityAt  time.Time
 }
 
 // NewAgentControl builds an AgentControl initialized with the active config and privilege mode.
@@ -237,4 +239,26 @@ func (c *AgentControl) RequestStop() {
 		c.logger.Info("graceful stop requested via IPC")
 		close(c.stopCh)
 	})
+}
+
+// ReportSessionActivity stores the latest user-session idle/screensaver/inhibit report.
+func (c *AgentControl) ReportSessionActivity(report domain.SessionActivityReport) {
+	c.mu.Lock()
+	cp := report
+	c.lastActivity = &cp
+	c.lastActivityAt = time.Now()
+	c.mu.Unlock()
+}
+
+// LatestSessionActivity returns the latest session activity report if received within maxAge.
+func (c *AgentControl) LatestSessionActivity(now time.Time, maxAge time.Duration) (domain.SessionActivityReport, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.lastActivity == nil {
+		return domain.SessionActivityReport{}, false
+	}
+	if maxAge > 0 && now.Sub(c.lastActivityAt) > maxAge {
+		return domain.SessionActivityReport{}, false
+	}
+	return *c.lastActivity, true
 }

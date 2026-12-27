@@ -130,6 +130,15 @@ func (c *Client) Stop(ctx context.Context) (domain.StopResponse, error) {
 	return out, nil
 }
 
+// ReportSessionActivity calls POST /v1/session/activity.
+func (c *Client) ReportSessionActivity(ctx context.Context, report domain.SessionActivityReport) (domain.SessionActivityResponse, error) {
+	var out domain.SessionActivityResponse
+	if err := c.doJSON(ctx, http.MethodPost, "/v1/session/activity", report, &out); err != nil {
+		return domain.SessionActivityResponse{}, err
+	}
+	return out, nil
+}
+
 func (c *Client) doJSON(ctx context.Context, method, path string, reqBody, dst any) error {
 	var reader io.Reader
 	if reqBody != nil {

@@ -31,6 +31,7 @@ type Service interface {
 	TriggerSync() bool
 	SetPaused(paused bool) (domain.AgentLifecycleState, error)
 	RequestStop()
+	ReportSessionActivity(report domain.SessionActivityReport)
 }
 
 // Server serves the five v1 IPC endpoints over a Unix Domain Socket.
@@ -203,6 +204,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /v1/sync", s.handleSync)
 	mux.HandleFunc("POST /v1/pause", s.handlePause)
 	mux.HandleFunc("POST /v1/stop", s.handleStop)
+	mux.HandleFunc("POST /v1/session/activity", s.handleSessionActivity)
 	return mux
 }
 
@@ -263,6 +265,16 @@ func (s *Server) handlePause(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleStop(w http.ResponseWriter, _ *http.Request) {
 	s.service.RequestStop()
 	writeJSON(w, http.StatusAccepted, domain.StopResponse{Stopping: true})
+}
+
+func (s *Server) handleSessionActivity(w http.ResponseWriter, r *http.Request) {
+	var report domain.SessionActivityReport
+	if err := decodeStrictJSON(w, r, &report); err != nil {
+		writeJSON(w, http.StatusBadRequest, domain.ErrorResponse{Error: err.Error()})
+		return
+	}
+	s.service.ReportSessionActivity(report)
+	writeJSON(w, http.StatusAccepted, domain.SessionActivityResponse{Accepted: true})
 }
 
 func decodeStrictJSON(w http.ResponseWriter, r *http.Request, dst any) error {

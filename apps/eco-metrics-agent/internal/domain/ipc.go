@@ -135,3 +135,17 @@ type ValidationErrorResponse struct {
 type ErrorResponse struct {
 	Error string `json:"error"`
 }
+
+// SessionActivityReport carries user-session idle/screensaver/inhibit telemetry
+// sent from the unprivileged tray process to AgentDaemon via POST /v1/session/activity.
+type SessionActivityReport struct {
+	IdleSeconds       uint64 `json:"idleSeconds"`
+	ScreensaverActive bool   `json:"screensaverActive"`
+	Inhibited         bool   `json:"inhibited"`
+	Source            string `json:"source,omitempty"`
+}
+
+// SessionActivityResponse is returned with 202 Accepted by POST /v1/session/activity.
+type SessionActivityResponse struct {
+	Accepted bool `json:"accepted"`
+}
