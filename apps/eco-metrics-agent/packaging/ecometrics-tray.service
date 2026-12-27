@@ -1,0 +1,14 @@
+[Unit]
+Description=Eco-Metrics System Tray Controller
+Documentation=https://github.com/matyiu/eco-metrics
+After=dbus.service
+
+[Service]
+Type=simple
+ExecCondition=/bin/sh -c 'id -nG | grep -qw ecometrics'
+ExecStart=/usr/local/bin/ecometrics tray
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

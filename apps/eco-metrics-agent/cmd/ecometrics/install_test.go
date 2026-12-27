@@ -31,6 +31,19 @@ func TestBuildAutostartDesktop(t *testing.T) {
 	}
 }
 
+func TestBuildTrayUserService(t *testing.T) {
+	unit := buildTrayUserService()
+	if unit != packaging.TrayUserService {
+		t.Fatalf("expected tray user service unit to match packaging.TrayUserService")
+	}
+	if !strings.Contains(unit, "ExecStart=/usr/local/bin/ecometrics tray") {
+		t.Fatalf("expected ExecStart for ecometrics tray in user unit, got:\n%s", unit)
+	}
+	if !strings.Contains(unit, "grep -qw ecometrics") {
+		t.Fatalf("expected ecometrics group condition in user unit, got:\n%s", unit)
+	}
+}
+
 func TestResolveInvokingUser(t *testing.T) {
 	tests := []struct {
 		name      string

@@ -13,3 +13,8 @@ var ServiceUnit string
 //
 //go:embed ecometrics-tray.desktop
 var TrayDesktop string
+
+// TrayUserService is the canonical systemd user unit installed at /etc/systemd/user/ecometrics-tray.service.
+//
+//go:embed ecometrics-tray.service
+var TrayUserService string

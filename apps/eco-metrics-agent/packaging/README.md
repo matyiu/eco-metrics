@@ -24,8 +24,11 @@ sudo install -m 0755 bin/ecometrics-<version> /usr/local/bin/ecometrics
 sudo groupadd --system ecometrics || true
 sudo usermod -aG ecometrics "$USER"
 
-# 3. Install systemd unit and tray autostart
+# 3. Install systemd daemon unit, tray user service, and XDG autostart
 sudo install -m 0644 packaging/ecometrics-agent.service /etc/systemd/system/ecometrics-agent.service
+sudo install -m 0644 packaging/ecometrics-tray.service /etc/systemd/user/ecometrics-tray.service
+sudo mkdir -p /etc/systemd/user/default.target.wants
+sudo ln -sf /etc/systemd/user/ecometrics-tray.service /etc/systemd/user/default.target.wants/ecometrics-tray.service
 sudo install -m 0644 packaging/ecometrics-tray.desktop /etc/xdg/autostart/ecometrics-tray.desktop
 
 # 4. Enable and start
@@ -48,6 +51,7 @@ Log out and back in (or run `newgrp ecometrics`) so your desktop user can access
 
 ```bash
 systemctl status ecometrics-agent.service
+systemctl --user status ecometrics-tray.service
 stat -c '%a %U:%G %n' /run/ecometrics/agent.sock /etc/ecometrics
 journalctl -u ecometrics-agent -f
 ```

@@ -16,12 +16,14 @@ import (
 )
 
 const (
-	installedBinaryPath = "/usr/local/bin/ecometrics"
-	systemdUnitPath     = "/etc/systemd/system/ecometrics-agent.service"
-	xdgAutostartPath    = "/etc/xdg/autostart/ecometrics-tray.desktop"
-	ecometricsGroupName = "ecometrics"
-	etcDir              = "/etc/ecometrics"
-	varLibDir           = "/var/lib/ecometrics"
+	installedBinaryPath  = "/usr/local/bin/ecometrics"
+	systemdUnitPath      = "/etc/systemd/system/ecometrics-agent.service"
+	systemdUserUnitPath  = "/etc/systemd/user/ecometrics-tray.service"
+	systemdUserWantsLink = "/etc/systemd/user/default.target.wants/ecometrics-tray.service"
+	xdgAutostartPath     = "/etc/xdg/autostart/ecometrics-tray.desktop"
+	ecometricsGroupName  = "ecometrics"
+	etcDir               = "/etc/ecometrics"
+	varLibDir            = "/var/lib/ecometrics"
 )
 
 func runInstall(args []string) int {
@@ -105,6 +107,12 @@ func runInstall(args []string) int {
 	}
 	fmt.Printf("Wrote tray autostart: %s\n", xdgAutostartPath)
 
+	if err := installTrayUserService(); err != nil {
+		fmt.Fprintf(os.Stderr, "ecometrics install: install tray user service: %v\n", err)
+		return 1
+	}
+	fmt.Printf("Installed and enabled tray user service: %s\n", systemdUserUnitPath)
+
 	if err := runCmd("systemctl", "daemon-reload"); err != nil {
 		fmt.Fprintf(os.Stderr, "ecometrics install: warn: systemctl daemon-reload failed: %v\n", err)
 	}
@@ -113,6 +121,9 @@ func runInstall(args []string) int {
 			fmt.Fprintf(os.Stderr, "ecometrics install: warn: failed to enable/start service: %v\n", err)
 		} else {
 			fmt.Println("Enabled and started ecometrics-agent.service")
+		}
+		if invokingUser != "" {
+			startTrayForUser(invokingUser)
 		}
 	}
 
@@ -142,7 +153,10 @@ func runUninstall(args []string) int {
 	}
 
 	_ = runCmd("systemctl", "disable", "--now", "ecometrics-agent.service")
-	for _, p := range []string{systemdUnitPath, xdgAutostartPath, installedBinaryPath} {
+	if targetUser := resolveInvokingUser("", os.Getenv("SUDO_USER"), os.Getenv("PKEXEC_UID")); targetUser != "" {
+		_ = runCmd("systemctl", "--user", "--machine="+targetUser+"@.host", "stop", "ecometrics-tray.service")
+	}
+	for _, p := range []string{systemdUserWantsLink, systemdUserUnitPath, systemdUnitPath, xdgAutostartPath, installedBinaryPath} {
 		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 			fmt.Fprintf(os.Stderr, "ecometrics uninstall: warn: remove %s: %v\n", p, err)
 		} else if err == nil {
@@ -176,6 +190,39 @@ func buildSystemdUnit(windowIntervalSec int) string {
 
 func buildAutostartDesktop() string {
 	return packaging.TrayDesktop
+}
+
+func buildTrayUserService() string {
+	return packaging.TrayUserService
+}
+
+func installTrayUserService() error {
+	if err := os.MkdirAll(filepath.Dir(systemdUserUnitPath), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(systemdUserUnitPath, []byte(buildTrayUserService()), 0o644); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(systemdUserWantsLink), 0o755); err != nil {
+		return err
+	}
+	if err := os.Remove(systemdUserWantsLink); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return os.Symlink(systemdUserUnitPath, systemdUserWantsLink)
+}
+
+func startTrayForUser(username string) {
+	machine := "--machine=" + username + "@.host"
+	if err := runCmd("systemctl", "--user", machine, "daemon-reload"); err != nil {
+		fmt.Fprintf(os.Stderr, "ecometrics install: warn: user daemon-reload skipped for %q: %v\n", username, err)
+		return
+	}
+	if err := runCmd("systemctl", "--user", machine, "restart", "ecometrics-tray.service"); err != nil {
+		fmt.Fprintf(os.Stderr, "ecometrics install: warn: could not start ecometrics-tray.service for %q right now: %v\n", username, err)
+		return
+	}
+	fmt.Printf("Started ecometrics-tray.service for user %q\n", username)
 }
 
 func resolveInvokingUser(flagUser, sudoUser, pkexecUID string) string {
