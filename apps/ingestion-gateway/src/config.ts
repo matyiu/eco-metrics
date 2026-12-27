@@ -12,8 +12,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): IngestionGatew
     port: readPositiveInt(env, 'INGESTION_GATEWAY_PORT', 3001),
     host: env['INGESTION_GATEWAY_HOST'] ?? '0.0.0.0',
     redisUrl: env['REDIS_INGESTION_CACHE_URL'] ?? 'redis://localhost:6380',
-    rateLimitMax: readPositiveInt(env, 'INGESTION_RATE_LIMIT_MAX', 12),
-    rateLimitWindowSeconds: readPositiveInt(env, 'INGESTION_RATE_LIMIT_WINDOW_SECONDS', 600),
+    rateLimitMax: readPositiveInt(env, 'INGESTION_RATE_LIMIT_MAX', 60),
+    rateLimitWindowSeconds: readPositiveInt(env, 'INGESTION_RATE_LIMIT_WINDOW_SECONDS', 60),
     dedupeTtlSeconds: readPositiveInt(env, 'INGESTION_DEDUPE_TTL_SECONDS', 7200),
   };
 }
