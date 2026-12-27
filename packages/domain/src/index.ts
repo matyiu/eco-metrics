@@ -74,7 +74,11 @@ export {
   type StaticEmissionFactorEntry,
 } from './emission-factors.js';
 
-export { formatFiveMinuteWindow } from './window.js';
+export {
+  DEFAULT_DEDUPE_WINDOW_SECONDS,
+  formatDedupeWindow,
+  formatFiveMinuteWindow,
+} from './window.js';
 
 export {
   DEFAULT_CPU_AVG_WATTS,

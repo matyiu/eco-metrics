@@ -17,6 +17,7 @@ const gateway = new IngestionGateway({
   cache,
   eventStream,
   metrics,
+  dedupeWindowSeconds: config.dedupeWindowSeconds,
   dedupeTtlSeconds: config.dedupeTtlSeconds,
 });
 
@@ -41,7 +42,9 @@ process.on('SIGTERM', () => {
 
 async function main(): Promise<void> {
   await app.listen({ port: config.port, host: config.host });
-  console.log(`[ingestion-gateway] listening on http://${config.host}:${config.port}`);
+  console.log(
+    `[ingestion-gateway] listening on http://${config.host}:${config.port} (rateLimit=${config.rateLimitMax}/${config.rateLimitWindowSeconds}s, dedupeWindowSeconds=${config.dedupeWindowSeconds})`,
+  );
 }
 
 main().catch((error: unknown) => {

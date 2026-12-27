@@ -344,4 +344,50 @@ describe('TelemetryProcessor', () => {
     const noLocDevice = batch.devices.find((d) => d.deviceId === 'dev-no-loc')!;
     expect(noLocDevice.byCountry['ES']).toBeDefined();
   });
+
+  it('processes and sums consecutive 30s events when dedupeWindowSeconds is 30', async () => {
+    const eventStream = new InMemoryEventStream([
+      {
+        id: '1-0',
+        payload: makeEvent({
+          eventTime: new Date('2026-12-22T14:55:05.000Z'),
+          activity: { intervalSeconds: 30, activeSeconds: 20, afkSeconds: 10 },
+          printing: [],
+        }),
+      },
+      {
+        id: '2-0',
+        payload: makeEvent({
+          eventTime: new Date('2026-12-22T14:55:35.000Z'),
+          activity: { intervalSeconds: 30, activeSeconds: 25, afkSeconds: 5 },
+          printing: [],
+        }),
+      },
+    ]);
+    const hotStore = new InMemoryHotStore();
+    const metrics = new TelemetryProcessorMetrics();
+    const processor = new TelemetryProcessor({
+      eventStream,
+      hotStore,
+      geoIp: new MockGeoIpProvider(),
+      metrics,
+      group: 'telemetry-processors',
+      consumer: 'processor-1',
+      batchSize: 100,
+      dedupeWindowSeconds: 30,
+      dedupeTtlSeconds: 7200,
+    });
+
+    const result = await processor.process();
+    expect(result.processed).toBe(2);
+    expect(result.deduplicated).toBe(0);
+
+    const batch = hotStore.appliedBatches[0]!;
+    expect(batch.dedupeKeys).toEqual([
+      'dedupe:dev-0001:20261222145500',
+      'dedupe:dev-0001:20261222145530',
+    ]);
+    expect(batch.devices[0]!.activeSec).toBe(45);
+    expect(batch.devices[0]!.afkSec).toBe(15);
+  });
 });

@@ -1,7 +1,8 @@
 import {
+  DEFAULT_DEDUPE_WINDOW_SECONDS,
   DEFAULT_TENANT_COUNTRY_CODE,
   calculateEnergyDelta,
-  formatFiveMinuteWindow,
+  formatDedupeWindow,
   normalizePrinterName,
   resolveCountryFromSignals,
   type DailyDelta,
@@ -25,6 +26,7 @@ export interface TelemetryProcessorOptions {
   readonly batchSize: number;
   readonly blockMs?: number | undefined;
   readonly dedupeTtlSeconds: number;
+  readonly dedupeWindowSeconds?: number | undefined;
   readonly defaultCountryCode?: string | undefined;
 }
 
@@ -95,6 +97,7 @@ export class TelemetryProcessor {
   private readonly batchSize: number;
   private readonly blockMs: number | undefined;
   private readonly dedupeTtlSeconds: number;
+  private readonly dedupeWindowSeconds: number;
   private readonly defaultCountryCode: string;
 
   constructor(options: TelemetryProcessorOptions) {
@@ -107,6 +110,7 @@ export class TelemetryProcessor {
     this.batchSize = options.batchSize;
     this.blockMs = options.blockMs;
     this.dedupeTtlSeconds = options.dedupeTtlSeconds;
+    this.dedupeWindowSeconds = options.dedupeWindowSeconds ?? DEFAULT_DEDUPE_WINDOW_SECONDS;
     this.defaultCountryCode = (options.defaultCountryCode ?? DEFAULT_TENANT_COUNTRY_CODE)
       .trim()
       .toUpperCase();
@@ -133,7 +137,7 @@ export class TelemetryProcessor {
     this.metrics.addEventsReceived(messages.length);
 
     const keyedMessages = messages.map((message) => {
-      const windowKey = formatFiveMinuteWindow(message.payload.eventTime);
+      const windowKey = formatDedupeWindow(message.payload.eventTime, this.dedupeWindowSeconds);
       const dedupeKey = `dedupe:${message.payload.device.id}:${windowKey}`;
       return { message, dedupeKey };
     });

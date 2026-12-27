@@ -238,4 +238,29 @@ describe('IngestionGateway', () => {
 
     await app.close();
   });
+
+  it('uses custom dedupeWindowSeconds so 30s events are accepted without dropping', async () => {
+    const cache = new InMemoryIngestionCache(10);
+    const eventStream = new InMemoryEventStream();
+    const metrics = new IngestionMetrics();
+    const gateway = new IngestionGateway({
+      cache,
+      eventStream,
+      metrics,
+      dedupeWindowSeconds: 30,
+      dedupeTtlSeconds: 7200,
+      logger: { warn: vi.fn() },
+    });
+
+    const first = await gateway.ingest(makeEvent({ eventTime: '2026-12-23T14:55:05.000Z' }));
+    const dup = await gateway.ingest(makeEvent({ eventTime: '2026-12-23T14:55:25.000Z' }));
+    const next = await gateway.ingest(makeEvent({ eventTime: '2026-12-23T14:55:35.000Z' }));
+
+    expect(first.outcome).toBe('accepted');
+    expect(dup.outcome).toBe('duplicate');
+    expect(next.outcome).toBe('accepted');
+    expect(eventStream.published).toHaveLength(2);
+    expect(metrics.snapshot().accepted_events).toBe(2);
+    expect(metrics.snapshot().duplicate_events).toBe(1);
+  });
 });

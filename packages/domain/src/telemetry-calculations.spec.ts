@@ -10,7 +10,7 @@ import {
   resolveCountryFromSignals,
 } from './telemetry-calculations.js';
 import type { TelemetryEvent } from './telemetry-event.js';
-import { formatFiveMinuteWindow } from './window.js';
+import { formatDedupeWindow, formatFiveMinuteWindow } from './window.js';
 
 function createBaseEvent(overrides: Partial<TelemetryEvent> = {}): TelemetryEvent {
   return {
@@ -27,6 +27,17 @@ describe('formatFiveMinuteWindow', () => {
   it('floors UTC event time to the 5-minute bucket YYYYMMDDHHmm', () => {
     expect(formatFiveMinuteWindow(new Date('2026-12-22T14:57:30.000Z'))).toBe('202612221455');
     expect(formatFiveMinuteWindow(new Date('2026-12-22T00:04:59.999Z'))).toBe('202612220000');
+  });
+});
+
+describe('formatDedupeWindow', () => {
+  it('keeps 12-char format for 300s and uses 14-char format for custom windows', () => {
+    expect(formatDedupeWindow(new Date('2026-12-22T14:57:30.000Z'), 300)).toBe('202612221455');
+    expect(formatDedupeWindow(new Date('2026-12-22T14:55:05.000Z'), 30)).toBe('20261222145500');
+    expect(formatDedupeWindow(new Date('2026-12-22T14:55:35.000Z'), 30)).toBe('20261222145530');
+    expect(formatDedupeWindow(new Date('2026-12-22T14:55:45.000Z'), 60)).toBe('20261222145500');
+    expect(formatDedupeWindow(new Date('2026-12-22T14:57:30.000Z'), 0)).toBe('202612221455');
+    expect(formatDedupeWindow(new Date('2026-12-22T14:57:30.000Z'), -10)).toBe('202612221455');
   });
 });
 

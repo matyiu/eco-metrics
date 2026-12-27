@@ -25,6 +25,7 @@ async function main(): Promise<void> {
     consumer: config.eventStreamConsumer,
     batchSize: config.batchSize,
     blockMs: config.blockMs,
+    dedupeWindowSeconds: config.dedupeWindowSeconds,
     dedupeTtlSeconds: config.dedupeTtlSeconds,
     defaultCountryCode: config.defaultCountryCode,
   });
@@ -40,7 +41,7 @@ async function main(): Promise<void> {
   process.on('SIGTERM', () => requestShutdown('SIGTERM'));
 
   console.log(
-    `[telemetry-processor] started (driver=${config.eventStreamDriver}, stream=${config.eventStreamKey}, group=${config.eventStreamGroup}, consumer=${config.eventStreamConsumer}, batchSize=${config.batchSize})`,
+    `[telemetry-processor] started (driver=${config.eventStreamDriver}, stream=${config.eventStreamKey}, group=${config.eventStreamGroup}, consumer=${config.eventStreamConsumer}, batchSize=${config.batchSize}, dedupeWindowSeconds=${config.dedupeWindowSeconds})`,
   );
 
   try {

@@ -1,4 +1,4 @@
-import { DEFAULT_TENANT_COUNTRY_CODE } from '@eco-metrics/domain';
+import { DEFAULT_DEDUPE_WINDOW_SECONDS, DEFAULT_TENANT_COUNTRY_CODE } from '@eco-metrics/domain';
 
 export interface TelemetryProcessorConfig {
   readonly redisHotStoreUrl: string;
@@ -9,6 +9,7 @@ export interface TelemetryProcessorConfig {
   readonly geoIpProvider: string;
   readonly batchSize: number;
   readonly blockMs: number;
+  readonly dedupeWindowSeconds: number;
   readonly dedupeTtlSeconds: number;
   readonly defaultCountryCode: string;
 }
@@ -23,6 +24,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): TelemetryProce
     geoIpProvider: env['GEOIP_PROVIDER'] ?? 'mock',
     batchSize: readPositiveInt(env, 'TELEMETRY_BATCH_SIZE', 100),
     blockMs: readPositiveInt(env, 'TELEMETRY_BLOCK_MS', 2000),
+    dedupeWindowSeconds: readPositiveInt(
+      env,
+      'DEDUPE_WINDOW_SECONDS',
+      DEFAULT_DEDUPE_WINDOW_SECONDS,
+    ),
     dedupeTtlSeconds: readPositiveInt(env, 'TELEMETRY_DEDUPE_TTL_SECONDS', 7200),
     defaultCountryCode: (env['DEFAULT_TENANT_COUNTRY_CODE'] ?? DEFAULT_TENANT_COUNTRY_CODE)
       .trim()

@@ -1,5 +1,6 @@
 import {
-  formatFiveMinuteWindow,
+  DEFAULT_DEDUPE_WINDOW_SECONDS,
+  formatDedupeWindow,
   parseTelemetryEvent,
   type EventStreamPort,
   type IngestionCachePort,
@@ -15,6 +16,7 @@ export interface IngestionGatewayOptions {
   readonly eventStream: EventStreamPort;
   readonly metrics: IngestionMetrics;
   readonly dedupeTtlSeconds: number;
+  readonly dedupeWindowSeconds?: number | undefined;
   readonly logger?: IngestionLogger | undefined;
 }
 
@@ -38,6 +40,7 @@ export class IngestionGateway {
   private readonly eventStream: EventStreamPort;
   private readonly metrics: IngestionMetrics;
   private readonly dedupeTtlSeconds: number;
+  private readonly dedupeWindowSeconds: number;
   private readonly logger: IngestionLogger;
 
   constructor(options: IngestionGatewayOptions) {
@@ -45,6 +48,7 @@ export class IngestionGateway {
     this.eventStream = options.eventStream;
     this.metrics = options.metrics;
     this.dedupeTtlSeconds = options.dedupeTtlSeconds;
+    this.dedupeWindowSeconds = options.dedupeWindowSeconds ?? DEFAULT_DEDUPE_WINDOW_SECONDS;
     this.logger = options.logger ?? console;
   }
 
@@ -68,7 +72,7 @@ export class IngestionGateway {
         : { outcome: 'rate_limited' };
     }
 
-    const windowKey = formatFiveMinuteWindow(event.eventTime);
+    const windowKey = formatDedupeWindow(event.eventTime, this.dedupeWindowSeconds);
     const duplicate = await this.cache.isDuplicate(event.device.id, windowKey);
     if (duplicate) {
       this.metrics.incrementDuplicate();
