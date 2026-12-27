@@ -3,7 +3,12 @@
 import { useEffect, useRef, useState } from 'react';
 import * as echarts from 'echarts';
 import { BarChartIcon, TableIcon } from '@/components/shared/Icons';
-import { formatMetricValue } from '../domain/formatters';
+import {
+  convertCarbon,
+  formatCarbon,
+  formatMetricValue,
+  resolveCarbonUnit,
+} from '../domain/formatters';
 import type { MonthlyOverviewPoint } from '../domain/types';
 
 export interface MonthlyEmissionsChartProps {
@@ -34,6 +39,9 @@ export function MonthlyEmissionsChart({ year, series, loading }: MonthlyEmission
 
   const hasAnyValue = series.some((point) => point.totalKgCo2e > 0);
   const annualTotal = series.reduce((sum, point) => sum + point.totalKgCo2e, 0);
+  const maxMonthlyKg = Math.max(0, ...series.map((point) => Math.abs(point.totalKgCo2e)));
+  const carbonUnit = resolveCarbonUnit(maxMonthlyKg);
+  const annualTotalFormatted = formatCarbon(annualTotal);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -68,10 +76,12 @@ export function MonthlyEmissionsChart({ year, series, loading }: MonthlyEmission
           const lines = items.map((item) => {
             const entry = item as { seriesName: string; value: number; marker: string };
             total += Number(entry.value ?? 0);
-            return `${entry.marker} ${entry.seriesName}: <strong>${formatMetricValue(entry.value)} kgCO₂e</strong>`;
+            const kgVal = carbonUnit === 'gCO₂e' ? entry.value / 1000 : entry.value;
+            return `${entry.marker} ${entry.seriesName}: <strong>${formatCarbon(kgVal).text}</strong>`;
           });
+          const totalKg = carbonUnit === 'gCO₂e' ? total / 1000 : total;
           lines.push(
-            `<div style="margin-top:6px;border-top:1px solid rgba(255,255,255,0.2);padding-top:6px;">Total: <strong>${formatMetricValue(total)} kgCO₂e</strong></div>`,
+            `<div style="margin-top:6px;border-top:1px solid rgba(255,255,255,0.2);padding-top:6px;">Total: <strong>${formatCarbon(totalKg).text}</strong></div>`,
           );
           return `<div style="font-size:12px;"><div style="font-weight:700;margin-bottom:4px;">${first.axisValueLabel ?? ''} ${year}</div>${lines.join('<br/>')}</div>`;
         },
@@ -99,7 +109,7 @@ export function MonthlyEmissionsChart({ year, series, loading }: MonthlyEmission
       },
       yAxis: {
         type: 'value',
-        name: 'kgCO₂e',
+        name: carbonUnit,
         nameGap: 14,
         nameTextStyle: { color: '#4a6155', fontSize: 11, fontWeight: 600 },
         splitLine: { lineStyle: { color: '#e8efeb', type: 'dashed' } },
@@ -116,7 +126,7 @@ export function MonthlyEmissionsChart({ year, series, loading }: MonthlyEmission
           stack: 'emissions',
           itemStyle: { color: '#0f6b47', borderRadius: [0, 0, 2, 2] },
           barMaxWidth: 34,
-          data: series.map((point) => point.energyKgCo2e),
+          data: series.map((point) => convertCarbon(point.energyKgCo2e, carbonUnit)),
         },
         {
           name: 'Printing',
@@ -129,7 +139,7 @@ export function MonthlyEmissionsChart({ year, series, loading }: MonthlyEmission
             borderRadius: [5, 5, 0, 0],
           },
           barMaxWidth: 34,
-          data: series.map((point) => point.printingKgCo2e),
+          data: series.map((point) => convertCarbon(point.printingKgCo2e, carbonUnit)),
         },
       ],
     });
@@ -144,7 +154,7 @@ export function MonthlyEmissionsChart({ year, series, loading }: MonthlyEmission
       chart.dispose();
       chartRef.current = null;
     };
-  }, [series, year, loading, hasAnyValue, viewMode]);
+  }, [series, year, carbonUnit, loading, hasAnyValue, viewMode]);
 
   return (
     <section
@@ -157,13 +167,13 @@ export function MonthlyEmissionsChart({ year, series, loading }: MonthlyEmission
             Monthly Carbon Footprint ({year})
           </h2>
           <p className="mt-0.5 text-xs text-[var(--eco-text-muted)]">
-            Energy vs. Printing emissions stacked by month (kgCO₂e)
+            Energy vs. Printing emissions stacked by month ({carbonUnit})
             {hasAnyValue && !loading && (
               <>
                 {' '}
                 · Annual total:{' '}
                 <strong className="font-semibold text-[var(--eco-text)] tabular-nums">
-                  {formatMetricValue(annualTotal)} kgCO₂e
+                  {annualTotalFormatted.text}
                 </strong>
               </>
             )}
@@ -227,7 +237,7 @@ export function MonthlyEmissionsChart({ year, series, loading }: MonthlyEmission
           <div
             ref={containerRef}
             role="img"
-            aria-label={`Stacked bar chart showing monthly carbon footprint for ${year} split by energy and printing. Annual total is ${formatMetricValue(annualTotal)} kgCO₂e. Switch to Table view for exact monthly values.`}
+            aria-label={`Stacked bar chart showing monthly carbon footprint for ${year} split by energy and printing. Annual total is ${annualTotalFormatted.text}. Switch to Table view for exact monthly values.`}
             className="h-72 w-full"
           />
         </div>
@@ -238,7 +248,7 @@ export function MonthlyEmissionsChart({ year, series, loading }: MonthlyEmission
         >
           <table className="w-full text-left text-sm">
             <caption className="sr-only">
-              Monthly carbon footprint breakdown for {year} in kgCO₂e
+              Monthly carbon footprint breakdown for {year} in {carbonUnit}
             </caption>
             <thead className="border-b border-[var(--eco-border)] bg-[var(--eco-surface-muted)] text-xs font-semibold uppercase tracking-wide text-[var(--eco-text-muted)]">
               <tr>
@@ -246,13 +256,13 @@ export function MonthlyEmissionsChart({ year, series, loading }: MonthlyEmission
                   Month
                 </th>
                 <th scope="col" className="px-4 py-3 text-right">
-                  Energy (kgCO₂e)
+                  Energy ({carbonUnit})
                 </th>
                 <th scope="col" className="px-4 py-3 text-right">
-                  Printing (kgCO₂e)
+                  Printing ({carbonUnit})
                 </th>
                 <th scope="col" className="px-4 py-3 text-right">
-                  Total (kgCO₂e)
+                  Total ({carbonUnit})
                 </th>
               </tr>
             </thead>
@@ -266,13 +276,13 @@ export function MonthlyEmissionsChart({ year, series, loading }: MonthlyEmission
                       {label} {year}
                     </th>
                     <td className="px-4 py-2.5 text-right tabular-nums">
-                      {formatMetricValue(point.energyKgCo2e)}
+                      {formatCarbon(point.energyKgCo2e, { unit: carbonUnit }).formatted}
                     </td>
                     <td className="px-4 py-2.5 text-right tabular-nums">
-                      {formatMetricValue(point.printingKgCo2e)}
+                      {formatCarbon(point.printingKgCo2e, { unit: carbonUnit }).formatted}
                     </td>
                     <td className="px-4 py-2.5 text-right font-semibold tabular-nums">
-                      {formatMetricValue(point.totalKgCo2e)}
+                      {formatCarbon(point.totalKgCo2e, { unit: carbonUnit }).formatted}
                     </td>
                   </tr>
                 );

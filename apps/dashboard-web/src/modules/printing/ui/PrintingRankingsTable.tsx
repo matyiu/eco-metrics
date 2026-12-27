@@ -1,7 +1,11 @@
 'use client';
 
 import { PaginationControls } from '@/components/shared/PaginationControls';
-import { formatInteger, formatMetricValue } from '@/components/shared/formatters';
+import {
+  formatCarbon,
+  formatInteger,
+  resolveCarbonUnit,
+} from '@/components/shared/formatters';
 import type {
   PrinterRankingItem,
   PrintingRankingsResponse,
@@ -31,6 +35,8 @@ export function PrintingRankingsTable({
 }: PrintingRankingsTableProps) {
   const items = data?.items ?? [];
   const total = data?.pagination.total ?? 0;
+  const maxCarbonKg = Math.max(0, ...items.map((item) => Math.abs(item.kgCo2e)));
+  const carbonUnit = resolveCarbonUnit(maxCarbonKg);
 
   return (
     <section
@@ -113,7 +119,7 @@ export function PrintingRankingsTable({
                 Total Pages
               </th>
               <th scope="col" className="px-4 py-3 text-right">
-                Footprint (kgCO₂e)
+                Footprint ({carbonUnit})
               </th>
             </tr>
           </thead>
@@ -159,7 +165,7 @@ export function PrintingRankingsTable({
                     {formatInteger(item.totalPages)}
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">
-                    {formatMetricValue(item.kgCo2e)}
+                    {formatCarbon(item.kgCo2e, { unit: carbonUnit }).formatted}
                   </td>
                 </tr>
               ))
@@ -185,7 +191,7 @@ export function PrintingRankingsTable({
                     {formatInteger(item.totalPages)}
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">
-                    {formatMetricValue(item.kgCo2e)}
+                    {formatCarbon(item.kgCo2e, { unit: carbonUnit }).formatted}
                   </td>
                 </tr>
               ))

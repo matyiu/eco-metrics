@@ -3,7 +3,17 @@
 import { useEffect, useRef, useState } from 'react';
 import * as echarts from 'echarts';
 import { BarChartIcon, TableIcon } from '@/components/shared/Icons';
-import { formatMetricValue } from '@/components/shared/formatters';
+import {
+  convertCarbon,
+  convertWaste,
+  formatCarbon,
+  formatEnergy,
+  formatMetricValue,
+  formatWaste,
+  resolveCarbonUnit,
+  resolveEnergyUnit,
+  resolveWasteUnit,
+} from '@/components/shared/formatters';
 import type { DailyEnergyPoint, EnergyMetricMode } from '../domain/types';
 
 export interface DailyEnergyChartProps {
@@ -18,7 +28,13 @@ export function DailyEnergyChart({ month, mode, series, loading }: DailyEnergyCh
   const [viewMode, setViewMode] = useState<'chart' | 'table'>('chart');
 
   const isCo2 = mode === 'co2';
-  const unitLabel = isCo2 ? 'kgCO₂e' : 'mg';
+  const maxCarbonKg = Math.max(0, ...series.map((point) => Math.abs(point.kgCo2e)));
+  const carbonUnit = resolveCarbonUnit(maxCarbonKg);
+  const maxWasteMg = Math.max(0, ...series.map((point) => Math.abs(point.mgRadioactive)));
+  const wasteUnit = resolveWasteUnit(maxWasteMg);
+  const maxEnergyKwh = Math.max(0, ...series.map((point) => Math.abs(point.totalKwh)));
+  const energyUnit = resolveEnergyUnit(maxEnergyKwh);
+  const unitLabel = isCo2 ? carbonUnit : wasteUnit;
   const barColor = isCo2 ? '#0f6b47' : '#9c5607';
   const hasAnyValue = series.some((point) =>
     isCo2 ? point.kgCo2e > 0 : point.mgRadioactive > 0 || point.totalKwh > 0,
@@ -36,7 +52,11 @@ export function DailyEnergyChart({ month, mode, series, loading }: DailyEnergyCh
     }
     const chart = echarts.init(container);
     const labels = series.map((point) => point.date.slice(8, 10));
-    const values = series.map((point) => (isCo2 ? point.kgCo2e : point.mgRadioactive));
+    const values = series.map((point) =>
+      isCo2
+        ? convertCarbon(point.kgCo2e, carbonUnit)
+        : convertWaste(point.mgRadioactive, wasteUnit),
+    );
 
     chart.setOption({
       tooltip: {
@@ -51,11 +71,13 @@ export function DailyEnergyChart({ month, mode, series, loading }: DailyEnergyCh
           const entry = items[0] as { dataIndex?: number; marker?: string };
           const point = series[entry.dataIndex ?? 0];
           if (!point) return '';
-          const value = isCo2 ? point.kgCo2e : point.mgRadioactive;
+          const formattedImpact = isCo2
+            ? formatCarbon(point.kgCo2e).text
+            : formatWaste(point.mgRadioactive).text;
           return `<div style="font-size:12px;">
             <div style="font-weight:700;margin-bottom:4px;">${point.date}</div>
-            ${entry.marker ?? ''} ${isCo2 ? 'Carbon Footprint' : 'Radioactive Waste'}: <strong>${formatMetricValue(value)} ${unitLabel}</strong><br/>
-            Electricity: <strong>${formatMetricValue(point.totalKwh)} kWh</strong>
+            ${entry.marker ?? ''} ${isCo2 ? 'Carbon Footprint' : 'Radioactive Waste'}: <strong>${formattedImpact}</strong><br/>
+            Electricity: <strong>${formatEnergy(point.totalKwh).text}</strong>
           </div>`;
         },
       },
@@ -105,7 +127,7 @@ export function DailyEnergyChart({ month, mode, series, loading }: DailyEnergyCh
       resizeObserver.disconnect();
       chart.dispose();
     };
-  }, [series, isCo2, unitLabel, barColor, loading, hasAnyValue, viewMode]);
+  }, [series, isCo2, carbonUnit, wasteUnit, unitLabel, barColor, loading, hasAnyValue, viewMode]);
 
   return (
     <section
@@ -194,10 +216,10 @@ export function DailyEnergyChart({ month, mode, series, loading }: DailyEnergyCh
                   Date
                 </th>
                 <th scope="col" className="px-4 py-2.5 text-right">
-                  Electricity (kWh)
+                  Electricity ({energyUnit})
                 </th>
                 <th scope="col" className="px-4 py-2.5 text-right">
-                  {isCo2 ? 'Carbon (kgCO₂e)' : 'Waste (mg)'}
+                  {isCo2 ? `Carbon (${carbonUnit})` : `Waste (${wasteUnit})`}
                 </th>
               </tr>
             </thead>
@@ -208,10 +230,12 @@ export function DailyEnergyChart({ month, mode, series, loading }: DailyEnergyCh
                     {point.date}
                   </th>
                   <td className="px-4 py-2 text-right tabular-nums">
-                    {formatMetricValue(point.totalKwh)}
+                    {formatEnergy(point.totalKwh, { unit: energyUnit }).formatted}
                   </td>
                   <td className="px-4 py-2 text-right font-semibold tabular-nums">
-                    {formatMetricValue(isCo2 ? point.kgCo2e : point.mgRadioactive)}
+                    {isCo2
+                      ? formatCarbon(point.kgCo2e, { unit: carbonUnit }).formatted
+                      : formatWaste(point.mgRadioactive, { unit: wasteUnit }).formatted}
                   </td>
                 </tr>
               ))}

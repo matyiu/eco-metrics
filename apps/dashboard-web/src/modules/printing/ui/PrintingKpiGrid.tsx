@@ -10,6 +10,7 @@ import {
   UsersIcon,
 } from '@/components/shared/Icons';
 import {
+  formatCarbon,
   formatInteger,
   formatMetricValue,
   formatTrendPercent,
@@ -190,7 +191,8 @@ export function PrintingKpiGrid({ kpis, loading }: PrintingKpiGridProps) {
       <PrintingKpiCard
         title="Printing Footprint"
         metric={kpis?.kgCo2e ?? null}
-        unitLabel="kgCO₂e"
+        unitLabel={kpis ? formatCarbon(kpis.kgCo2e.value).unit : 'kgCO₂e'}
+        formatValue={(v) => formatCarbon(v).formatted}
         subtext="4.5 g per B&W page · 7.0 g per Color page"
         loading={loading}
         icon={<PrinterIcon className="h-4.5 w-4.5" />}

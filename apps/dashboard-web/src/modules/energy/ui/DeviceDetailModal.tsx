@@ -2,7 +2,17 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { XIcon } from '@/components/shared/Icons';
-import { formatHours, formatInteger, formatMetricValue } from '@/components/shared/formatters';
+import {
+  formatCarbon,
+  formatEnergy,
+  formatHours,
+  formatInteger,
+  formatMetricValue,
+  formatWaste,
+  resolveCarbonUnit,
+  resolveEnergyUnit,
+  resolveWasteUnit,
+} from '@/components/shared/formatters';
 import type { DeviceDetailResponse } from '../domain/types';
 import { fetchDeviceDetail } from '../infrastructure/energy-api';
 
@@ -143,26 +153,36 @@ export function DeviceDetailModal({
         ) : data ? (
           <>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-xl border border-[var(--eco-border)] bg-[var(--eco-surface-subtle)] p-3.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--eco-text-muted)]">
-                  Carbon
-                </p>
-                <p className="mt-1 text-base font-bold tabular-nums">
-                  {formatMetricValue(data.totals.kgCo2e)}{' '}
-                  <span className="text-[11px] font-medium text-[var(--eco-text-muted)]">
-                    kgCO₂e
-                  </span>
-                </p>
-              </div>
-              <div className="rounded-xl border border-[var(--eco-border)] bg-[var(--eco-surface-subtle)] p-3.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--eco-text-muted)]">
-                  Waste
-                </p>
-                <p className="mt-1 text-base font-bold tabular-nums">
-                  {formatMetricValue(data.totals.mgRadioactive)}{' '}
-                  <span className="text-[11px] font-medium text-[var(--eco-text-muted)]">mg</span>
-                </p>
-              </div>
+              {(() => {
+                const carbon = formatCarbon(data.totals.kgCo2e);
+                const waste = formatWaste(data.totals.mgRadioactive);
+                return (
+                  <>
+                    <div className="rounded-xl border border-[var(--eco-border)] bg-[var(--eco-surface-subtle)] p-3.5">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--eco-text-muted)]">
+                        Carbon
+                      </p>
+                      <p className="mt-1 text-base font-bold tabular-nums">
+                        {carbon.formatted}{' '}
+                        <span className="text-[11px] font-medium text-[var(--eco-text-muted)]">
+                          {carbon.unit}
+                        </span>
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-[var(--eco-border)] bg-[var(--eco-surface-subtle)] p-3.5">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--eco-text-muted)]">
+                        Waste
+                      </p>
+                      <p className="mt-1 text-base font-bold tabular-nums">
+                        {waste.formatted}{' '}
+                        <span className="text-[11px] font-medium text-[var(--eco-text-muted)]">
+                          {waste.unit}
+                        </span>
+                      </p>
+                    </div>
+                  </>
+                );
+              })()}
               <div className="rounded-xl border border-[var(--eco-border)] bg-[var(--eco-surface-subtle)] p-3.5">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--eco-text-muted)]">
                   Active
@@ -185,48 +205,62 @@ export function DeviceDetailModal({
               <h3 className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-[var(--eco-text-muted)]">
                 Breakdown by Component
               </h3>
-              <div className="overflow-hidden rounded-xl border border-[var(--eco-border)]">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[var(--eco-surface-muted)] text-[var(--eco-text-secondary)]">
-                    <tr>
-                      <th scope="col" className="px-3.5 py-2.5 font-semibold">
-                        Component
-                      </th>
-                      <th scope="col" className="px-3.5 py-2.5 text-right font-semibold">
-                        kWh
-                      </th>
-                      <th scope="col" className="px-3.5 py-2.5 text-right font-semibold">
-                        kgCO₂e
-                      </th>
-                      <th scope="col" className="px-3.5 py-2.5 text-right font-semibold">
-                        mg Waste
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--eco-border)]">
-                    {[
-                      { label: 'CPU (Active)', data: data.byComponent.cpu },
-                      { label: 'Displays', data: data.byComponent.displays },
-                      { label: 'Idle (AFK)', data: data.byComponent.afk },
-                    ].map((row) => (
-                      <tr key={row.label} className="hover:bg-[var(--eco-surface-subtle)]">
-                        <th scope="row" className="px-3.5 py-2.5 font-medium">
-                          {row.label}
-                        </th>
-                        <td className="px-3.5 py-2.5 text-right tabular-nums">
-                          {formatMetricValue(row.data.kwh)}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right tabular-nums">
-                          {formatMetricValue(row.data.kgCo2e)}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right tabular-nums">
-                          {formatMetricValue(row.data.mgRadioactive)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              {(() => {
+                const componentRows = [
+                  { label: 'CPU (Active)', data: data.byComponent.cpu },
+                  { label: 'Displays', data: data.byComponent.displays },
+                  { label: 'Idle (AFK)', data: data.byComponent.afk },
+                ];
+                const energyUnit = resolveEnergyUnit(
+                  Math.max(0, ...componentRows.map((r) => Math.abs(r.data.kwh))),
+                );
+                const carbonUnit = resolveCarbonUnit(
+                  Math.max(0, ...componentRows.map((r) => Math.abs(r.data.kgCo2e))),
+                );
+                const wasteUnit = resolveWasteUnit(
+                  Math.max(0, ...componentRows.map((r) => Math.abs(r.data.mgRadioactive))),
+                );
+                return (
+                  <div className="overflow-hidden rounded-xl border border-[var(--eco-border)]">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-[var(--eco-surface-muted)] text-[var(--eco-text-secondary)]">
+                        <tr>
+                          <th scope="col" className="px-3.5 py-2.5 font-semibold">
+                            Component
+                          </th>
+                          <th scope="col" className="px-3.5 py-2.5 text-right font-semibold">
+                            {energyUnit}
+                          </th>
+                          <th scope="col" className="px-3.5 py-2.5 text-right font-semibold">
+                            {carbonUnit}
+                          </th>
+                          <th scope="col" className="px-3.5 py-2.5 text-right font-semibold">
+                            {wasteUnit} Waste
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--eco-border)]">
+                        {componentRows.map((row) => (
+                          <tr key={row.label} className="hover:bg-[var(--eco-surface-subtle)]">
+                            <th scope="row" className="px-3.5 py-2.5 font-medium">
+                              {row.label}
+                            </th>
+                            <td className="px-3.5 py-2.5 text-right tabular-nums">
+                              {formatEnergy(row.data.kwh, { unit: energyUnit }).formatted}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-right tabular-nums">
+                              {formatCarbon(row.data.kgCo2e, { unit: carbonUnit }).formatted}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-right tabular-nums">
+                              {formatWaste(row.data.mgRadioactive, { unit: wasteUnit }).formatted}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })()}
             </section>
 
             <section aria-label="Displays">
@@ -294,9 +328,9 @@ export function DeviceDetailModal({
                           </span>
                         </div>
                         <span className="font-semibold tabular-nums text-[var(--eco-text)]">
-                          {formatMetricValue(entry.totalKwh)} kWh ·{' '}
-                          {formatMetricValue(entry.kgCo2e)} kgCO₂e ·{' '}
-                          {formatMetricValue(entry.mgRadioactive)} mg
+                          {formatEnergy(entry.totalKwh).text} ·{' '}
+                          {formatCarbon(entry.kgCo2e).text} ·{' '}
+                          {formatWaste(entry.mgRadioactive).text}
                         </span>
                       </div>
                       <p className="mt-1.5 text-[11px] text-[var(--eco-text-muted)]">
@@ -330,7 +364,7 @@ export function DeviceDetailModal({
                       </span>
                       <span className="tabular-nums text-[var(--eco-text-secondary)]">
                         {formatInteger(printer.totalPages)} pages ·{' '}
-                        {formatMetricValue(printer.kgCo2e)} kgCO₂e
+                        {formatCarbon(printer.kgCo2e).text}
                       </span>
                     </li>
                   ))}

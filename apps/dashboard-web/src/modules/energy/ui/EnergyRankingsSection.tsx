@@ -2,7 +2,15 @@
 
 import { useEffect, useState } from 'react';
 import { PaginationControls } from '@/components/shared/PaginationControls';
-import { formatHours, formatMetricValue } from '@/components/shared/formatters';
+import {
+  formatCarbon,
+  formatEnergy,
+  formatHours,
+  formatWaste,
+  resolveCarbonUnit,
+  resolveEnergyUnit,
+  resolveWasteUnit,
+} from '@/components/shared/formatters';
 import type {
   EnergyMetricMode,
   EnergyRankingSortBy,
@@ -57,7 +65,15 @@ export function EnergyRankingsSection({
 
   const sortBy = resolveSortBy(activeTab, mode);
   const isCo2 = mode === 'co2';
-  const unitLabel = isCo2 ? 'kgCO₂e' : 'mg';
+  const items = data?.items ?? [];
+  const total = data?.pagination.total ?? 0;
+  const maxEnergyKwh = Math.max(0, ...items.map((item) => Math.abs(item.totalKwh)));
+  const energyUnit = resolveEnergyUnit(maxEnergyKwh);
+  const maxCarbonKg = Math.max(0, ...items.map((item) => Math.abs(item.kgCo2e)));
+  const carbonUnit = resolveCarbonUnit(maxCarbonKg);
+  const maxWasteMg = Math.max(0, ...items.map((item) => Math.abs(item.mgRadioactive)));
+  const wasteUnit = resolveWasteUnit(maxWasteMg);
+  const unitLabel = isCo2 ? carbonUnit : wasteUnit;
 
   useEffect(() => {
     setPage(1);
@@ -90,9 +106,6 @@ export function EnergyRankingsSection({
 
     return () => controller.abort();
   }, [baseUrl, clientId, month, sortBy, page]);
-
-  const items = data?.items ?? [];
-  const total = data?.pagination.total ?? 0;
 
   return (
     <section
@@ -161,7 +174,7 @@ export function EnergyRankingsSection({
                 AFK Time
               </th>
               <th scope="col" className="px-4 py-3 text-right">
-                Energy (kWh)
+                Energy ({energyUnit})
               </th>
               <th scope="col" className="px-4 py-3 text-right">
                 Active ({unitLabel})
@@ -243,16 +256,22 @@ export function EnergyRankingsSection({
                       {formatHours(item.afkHours)}
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums">
-                      {formatMetricValue(item.totalKwh)}
+                      {formatEnergy(item.totalKwh, { unit: energyUnit }).formatted}
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums">
-                      {formatMetricValue(activeVal)}
+                      {isCo2
+                        ? formatCarbon(activeVal, { unit: carbonUnit }).formatted
+                        : formatWaste(activeVal, { unit: wasteUnit }).formatted}
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums">
-                      {formatMetricValue(afkVal)}
+                      {isCo2
+                        ? formatCarbon(afkVal, { unit: carbonUnit }).formatted
+                        : formatWaste(afkVal, { unit: wasteUnit }).formatted}
                     </td>
                     <td className="px-4 py-3 text-right font-bold tabular-nums">
-                      {formatMetricValue(totalVal)}
+                      {isCo2
+                        ? formatCarbon(totalVal, { unit: carbonUnit }).formatted
+                        : formatWaste(totalVal, { unit: wasteUnit }).formatted}
                     </td>
                   </tr>
                 );

@@ -11,9 +11,11 @@ import {
   ZapIcon,
 } from '@/components/shared/Icons';
 import {
+  formatCarbon,
+  formatEnergy,
   formatInteger,
-  formatMetricValue,
   formatTrendPercent,
+  formatWaste,
 } from '@/components/shared/formatters';
 import type {
   EnergyKpiValue,
@@ -41,6 +43,7 @@ interface EnergyCardProps {
   readonly loading: boolean;
   readonly icon: ReactNode;
   readonly accent?: 'primary' | 'amber' | 'secondary';
+  readonly formatValue?: (val: number) => string;
 }
 
 function EnergyKpiCard({
@@ -52,6 +55,7 @@ function EnergyKpiCard({
   loading,
   icon,
   accent = 'primary',
+  formatValue = (v) => String(v),
 }: EnergyCardProps) {
   const direction = metric?.trend.direction ?? 'no-data';
 
@@ -114,7 +118,7 @@ function EnergyKpiCard({
                     : 'text-[32px] font-normal leading-tight tracking-tight text-[var(--eco-text-muted)]'
                 }
               >
-                {metric ? formatMetricValue(metric.value) : '—'}
+                {metric ? formatValue(metric.value) : '—'}
               </span>
               <span className="text-[13px] font-medium text-[var(--eco-text-muted)]">
                 {unitLabel}
@@ -167,12 +171,28 @@ function EnergyKpiCard({
 
 export function EnergyKpiGrid({ mode, kpis, loading }: EnergyKpiGridProps) {
   const isCo2 = mode === 'co2';
-  const unitLabel = isCo2 ? 'kgCO₂e' : 'mg';
+  const primaryMetric = isCo2 ? (kpis?.kgCo2e ?? null) : (kpis?.mgRadioactive ?? null);
+  const avgMetric = isCo2
+    ? (kpis?.avgKgCo2ePerDevice ?? null)
+    : (kpis?.avgMgRadioactivePerDevice ?? null);
+  const primaryScaled = primaryMetric
+    ? isCo2
+      ? formatCarbon(primaryMetric.value)
+      : formatWaste(primaryMetric.value)
+    : null;
+  const avgScaled = avgMetric
+    ? isCo2
+      ? formatCarbon(avgMetric.value)
+      : formatWaste(avgMetric.value)
+    : null;
+  const totalEnergyScaled = kpis ? formatEnergy(kpis.totalKwh.value) : null;
+  const unitLabel = primaryScaled?.unit ?? (isCo2 ? 'kgCO₂e' : 'mg');
+  const avgUnitLabel = avgScaled?.unit ?? (isCo2 ? 'kgCO₂e' : 'mg');
   const breakdownItems = kpis
     ? [
-        { label: 'CPU', value: `${formatMetricValue(kpis.cpuKwh)} kWh` },
-        { label: 'Displays', value: `${formatMetricValue(kpis.displayKwh)} kWh` },
-        { label: 'Idle (AFK)', value: `${formatMetricValue(kpis.afkKwh)} kWh` },
+        { label: 'CPU', value: formatEnergy(kpis.cpuKwh).text },
+        { label: 'Displays', value: formatEnergy(kpis.displayKwh).text },
+        { label: 'Idle (AFK)', value: formatEnergy(kpis.afkKwh).text },
       ]
     : undefined;
   const deviceSubtext = kpis
@@ -186,8 +206,9 @@ export function EnergyKpiGrid({ mode, kpis, loading }: EnergyKpiGridProps) {
     >
       <EnergyKpiCard
         title={isCo2 ? 'Energy Carbon Footprint' : 'Radioactive Waste'}
-        metric={isCo2 ? (kpis?.kgCo2e ?? null) : (kpis?.mgRadioactive ?? null)}
+        metric={primaryMetric}
         unitLabel={unitLabel}
+        formatValue={(v) => (isCo2 ? formatCarbon(v).formatted : formatWaste(v).formatted)}
         breakdown={breakdownItems}
         loading={loading}
         icon={
@@ -201,12 +222,9 @@ export function EnergyKpiGrid({ mode, kpis, loading }: EnergyKpiGridProps) {
       />
       <EnergyKpiCard
         title={isCo2 ? 'Average CO₂ per Device' : 'Average Waste per Device'}
-        metric={
-          isCo2
-            ? (kpis?.avgKgCo2ePerDevice ?? null)
-            : (kpis?.avgMgRadioactivePerDevice ?? null)
-        }
-        unitLabel={`${unitLabel} / device`}
+        metric={avgMetric}
+        unitLabel={`${avgUnitLabel} / device`}
+        formatValue={(v) => (isCo2 ? formatCarbon(v).formatted : formatWaste(v).formatted)}
         subtext={deviceSubtext}
         loading={loading}
         icon={<UsersIcon className="h-4.5 w-4.5" />}
@@ -215,10 +233,11 @@ export function EnergyKpiGrid({ mode, kpis, loading }: EnergyKpiGridProps) {
       <EnergyKpiCard
         title="Total Electricity Used"
         metric={kpis?.totalKwh ?? null}
-        unitLabel="kWh"
+        unitLabel={totalEnergyScaled?.unit ?? 'kWh'}
+        formatValue={(v) => formatEnergy(v).formatted}
         subtext={
           kpis
-            ? `Average ${formatMetricValue(kpis.avgKwhPerDevice.value)} kWh per device`
+            ? `Average ${formatEnergy(kpis.avgKwhPerDevice.value).text} per device`
             : undefined
         }
         loading={loading}

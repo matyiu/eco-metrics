@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { ArrowRightIcon, PrinterIcon, ZapIcon } from '@/components/shared/Icons';
-import { formatMetricValue } from '../domain/formatters';
+import { formatCarbon } from '../domain/formatters';
 import type { OverviewResponse } from '../domain/types';
 
 export interface EmissionsBreakdownCardProps {
@@ -75,7 +75,7 @@ export function EmissionsBreakdownCard({ kpis, loading }: EmissionsBreakdownCard
                     <div>
                       <p className="text-sm font-semibold text-[var(--eco-text)]">Energy Use</p>
                       <p className="text-xs text-[var(--eco-text-muted)] tabular-nums">
-                        {formatMetricValue(energyValue)} kgCO₂e
+                        {formatCarbon(energyValue).text}
                       </p>
                     </div>
                   </div>
@@ -103,7 +103,7 @@ export function EmissionsBreakdownCard({ kpis, loading }: EmissionsBreakdownCard
                     <div>
                       <p className="text-sm font-semibold text-[var(--eco-text)]">Printing</p>
                       <p className="text-xs text-[var(--eco-text-muted)] tabular-nums">
-                        {formatMetricValue(printingValue)} kgCO₂e
+                        {formatCarbon(printingValue).text}
                       </p>
                     </div>
                   </div>

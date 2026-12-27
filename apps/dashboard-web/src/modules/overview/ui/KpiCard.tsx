@@ -9,9 +9,10 @@ import {
   TrendingUpIcon,
 } from '@/components/shared/Icons';
 import {
-  formatMetricValue,
+  formatCarbon,
   formatTrendPercent,
   formatUnitLabel,
+  formatWaste,
 } from '../domain/formatters';
 import type { KpiMetric } from '../domain/types';
 
@@ -95,18 +96,29 @@ export function KpiCard({
         ) : (
           <>
             <div className="mt-2.5 flex items-baseline gap-2">
-              <span
-                className={
-                  metric
-                    ? 'text-3xl font-bold tracking-tight text-[var(--eco-text)] tabular-nums'
-                    : 'text-3xl font-normal tracking-tight text-[var(--eco-text-muted)]'
-                }
-              >
-                {metric ? formatMetricValue(metric.value) : '—'}
-              </span>
-              <span className="text-xs font-semibold text-[var(--eco-text-muted)]">
-                {formatUnitLabel(unit)}
-              </span>
+              {(() => {
+                const scaled = metric
+                  ? unit === 'kgCO2e'
+                    ? formatCarbon(metric.value)
+                    : formatWaste(metric.value)
+                  : null;
+                return (
+                  <>
+                    <span
+                      className={
+                        metric
+                          ? 'text-3xl font-bold tracking-tight text-[var(--eco-text)] tabular-nums'
+                          : 'text-3xl font-normal tracking-tight text-[var(--eco-text-muted)]'
+                      }
+                    >
+                      {scaled ? scaled.formatted : '—'}
+                    </span>
+                    <span className="text-xs font-semibold text-[var(--eco-text-muted)]">
+                      {scaled ? scaled.unit : formatUnitLabel(unit)}
+                    </span>
+                  </>
+                );
+              })()}
             </div>
 
             <div className="mt-3.5">
