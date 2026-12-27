@@ -44,6 +44,25 @@ func TestBuildTrayUserService(t *testing.T) {
 	}
 }
 
+func TestInstalledArtifacts_IncludesAllInstallTargets(t *testing.T) {
+	got := installedArtifacts()
+	want := []string{
+		systemdUserWantsLink,
+		systemdUserUnitPath,
+		systemdUnitPath,
+		xdgAutostartPath,
+		installedBinaryPath,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("installedArtifacts() len = %d, want %d (%v)", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("installedArtifacts()[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
 func TestResolveInvokingUser(t *testing.T) {
 	tests := []struct {
 		name      string

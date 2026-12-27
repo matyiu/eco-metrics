@@ -140,6 +140,7 @@ func runInstall(args []string) int {
 func runUninstall(args []string) int {
 	fs := flag.NewFlagSet("uninstall", flag.ContinueOnError)
 	purge := fs.Bool("purge", false, "also remove /etc/ecometrics and /var/lib/ecometrics")
+	targetUser := fs.String("user", "", "desktop user whose ecometrics-tray.service should be stopped (defaults to SUDO_USER or PKEXEC_UID)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -153,17 +154,24 @@ func runUninstall(args []string) int {
 	}
 
 	_ = runCmd("systemctl", "disable", "--now", "ecometrics-agent.service")
-	if targetUser := resolveInvokingUser("", os.Getenv("SUDO_USER"), os.Getenv("PKEXEC_UID")); targetUser != "" {
-		_ = runCmd("systemctl", "--user", "--machine="+targetUser+"@.host", "stop", "ecometrics-tray.service")
+	invokingUser := resolveInvokingUser(*targetUser, os.Getenv("SUDO_USER"), os.Getenv("PKEXEC_UID"))
+	if invokingUser != "" {
+		_ = runCmd("systemctl", "--user", "--machine="+invokingUser+"@.host", "stop", "ecometrics-tray.service")
 	}
-	for _, p := range []string{systemdUserWantsLink, systemdUserUnitPath, systemdUnitPath, xdgAutostartPath, installedBinaryPath} {
+	for _, p := range installedArtifacts() {
 		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 			fmt.Fprintf(os.Stderr, "ecometrics uninstall: warn: remove %s: %v\n", p, err)
 		} else if err == nil {
 			fmt.Printf("Removed: %s\n", p)
 		}
 	}
+	// Remove /etc/systemd/user/default.target.wants only if it is now empty.
+	_ = os.Remove(filepath.Dir(systemdUserWantsLink))
+
 	_ = runCmd("systemctl", "daemon-reload")
+	if invokingUser != "" {
+		_ = runCmd("systemctl", "--user", "--machine="+invokingUser+"@.host", "daemon-reload")
+	}
 
 	if *purge {
 		for _, d := range []string{etcDir, varLibDir} {
@@ -177,6 +185,16 @@ func runUninstall(args []string) int {
 
 	fmt.Println("Uninstall complete (transitional local test installer).")
 	return 0
+}
+
+func installedArtifacts() []string {
+	return []string{
+		systemdUserWantsLink,
+		systemdUserUnitPath,
+		systemdUnitPath,
+		xdgAutostartPath,
+		installedBinaryPath,
+	}
 }
 
 func buildSystemdUnit(windowIntervalSec int) string {
