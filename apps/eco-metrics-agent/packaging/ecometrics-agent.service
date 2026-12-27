@@ -1,0 +1,28 @@
+[Unit]
+Description=Eco-Metrics Linux Device Agent
+Documentation=https://github.com/matyiu/eco-metrics
+After=network-online.target dbus.service cups.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/ecometrics agent
+Restart=on-failure
+RestartSec=5
+
+# FHS directories; ipc.Server creates /run/ecometrics/agent.sock with 0660 root:ecometrics
+Group=ecometrics
+RuntimeDirectory=ecometrics
+RuntimeDirectoryMode=0750
+StateDirectory=ecometrics
+StateDirectoryMode=0750
+ConfigurationDirectory=ecometrics
+ConfigurationDirectoryMode=0770
+
+# Lightweight hardening that preserves read access to /sys/class/powercap,
+# /sys/class/dmi, /sys/class/drm, and /run/cups/cups.sock.
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

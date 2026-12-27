@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Eco-Metrics Tray
+Comment=System tray controller for the Eco-Metrics device agent
+Exec=/usr/local/bin/ecometrics tray
+Terminal=false
+Categories=Utility;
