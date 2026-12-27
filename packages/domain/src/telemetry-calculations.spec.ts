@@ -85,6 +85,25 @@ describe('calculateEnergyDelta', () => {
     expect(result.displayKwh).toBe(0);
     expect(result.afkKwh).toBe(0);
   });
+
+  it('preserves explicit display powerWatts: 0.0 (DPMS Off) without falling back to size estimate', () => {
+    const event = createBaseEvent({
+      activity: { intervalSeconds: 300, activeSeconds: 300, afkSeconds: 0 },
+      hardware: {
+        cpu: { model: 'i5', powerWatts: null },
+        displays: [
+          { model: 'Built-in eDP-1', inches: 15.6, powerWatts: 0 },
+          { model: 'Dell U2723QE', inches: 27, powerWatts: null }, // fallback -> 24W
+        ],
+      },
+    });
+
+    const result = calculateEnergyDelta(event);
+    const hours = 300 / 3600;
+    const expectedDisplay = (24 * hours) / 1000;
+
+    expect(result.displayKwh).toBeCloseTo(expectedDisplay, 10);
+  });
 });
 
 describe('normalizePrinterName', () => {
