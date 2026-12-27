@@ -84,6 +84,29 @@ func TestMenuObject_GroupPropertiesAndVisibleChildren(t *testing.T) {
 	}
 }
 
+func TestShouldReregisterWatcher(t *testing.T) {
+	tests := []struct {
+		name string
+		sig  *dbus.Signal
+		want bool
+	}{
+		{"nil signal", nil, false},
+		{"wrong member", &dbus.Signal{Name: "org.freedesktop.DBus.NameAcquired", Body: []any{watcherService, "", ":1.9"}}, false},
+		{"short body", &dbus.Signal{Name: "org.freedesktop.DBus.NameOwnerChanged", Body: []any{watcherService, ""}}, false},
+		{"other service", &dbus.Signal{Name: "org.freedesktop.DBus.NameOwnerChanged", Body: []any{"org.example.Other", "", ":1.9"}}, false},
+		{"watcher disappeared", &dbus.Signal{Name: "org.freedesktop.DBus.NameOwnerChanged", Body: []any{watcherService, ":1.8", ""}}, false},
+		{"watcher appeared", &dbus.Signal{Name: "org.freedesktop.DBus.NameOwnerChanged", Body: []any{watcherService, "", ":1.9"}}, true},
+		{"watcher restarted", &dbus.Signal{Name: "org.freedesktop.DBus.NameOwnerChanged", Body: []any{watcherService, ":1.8", ":1.12"}}, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := shouldReregisterWatcher(tc.sig); got != tc.want {
+				t.Fatalf("shouldReregisterWatcher() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func assertMenuItem(t *testing.T, root MenuItem, id int32, wantLabel string, wantEnabled bool) {
 	t.Helper()
 	for _, v := range root.Children {

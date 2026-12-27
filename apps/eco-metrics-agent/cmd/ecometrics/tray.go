@@ -101,6 +101,10 @@ func runTray(args []string) int {
 
 	sni, err = tray.NewSNITray(callbacks, logger)
 	if err != nil {
+		if errors.Is(err, tray.ErrAlreadyRunning) {
+			logger.Info("ecometrics tray is already running; exiting duplicate instance")
+			return 0
+		}
 		logger.Error("failed to start SNI tray", "error", err)
 		return 1
 	}

@@ -1,6 +1,7 @@
 package tray
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -10,7 +11,13 @@ import (
 	"github.com/godbus/dbus/v5/prop"
 )
 
+// ErrAlreadyRunning is returned by NewSNITray when another instance already owns
+// the well-known session D-Bus name.
+var ErrAlreadyRunning = errors.New("ecometrics tray is already running")
+
 const (
+	trayBusName = "org.ecometrics.Tray"
+
 	sniObjectPath  dbus.ObjectPath = "/StatusNotifierItem"
 	menuObjectPath dbus.ObjectPath = "/MenuBar"
 
@@ -80,6 +87,10 @@ type SNITray struct {
 	state    TrayState
 	detail   string
 	revision uint32
+
+	stopWatch chan struct{}
+	closeOnce sync.Once
+	wg        sync.WaitGroup
 }
 
 // NewSNITray connects to the session D-Bus and registers the SNI item and menu.
@@ -92,6 +103,16 @@ func NewSNITray(callbacks Callbacks, logger *slog.Logger) (*SNITray, error) {
 		return nil, fmt.Errorf("connect session dbus: %w", err)
 	}
 
+	reply, err := conn.RequestName(trayBusName, dbus.NameFlagDoNotQueue)
+	if err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("request dbus name %s: %w", trayBusName, err)
+	}
+	if reply != dbus.RequestNameReplyPrimaryOwner {
+		_ = conn.Close()
+		return nil, ErrAlreadyRunning
+	}
+
 	t := &SNITray{
 		conn:      conn,
 		callbacks: callbacks,
@@ -99,6 +120,7 @@ func NewSNITray(callbacks Callbacks, logger *slog.Logger) (*SNITray, error) {
 		state:     TrayStateUnreachable,
 		detail:    "Checking agent status...",
 		revision:  1,
+		stopWatch: make(chan struct{}),
 	}
 
 	if err := t.exportObjects(); err != nil {
@@ -106,17 +128,74 @@ func NewSNITray(callbacks Callbacks, logger *slog.Logger) (*SNITray, error) {
 		return nil, err
 	}
 	if err := t.registerWithWatcher(); err != nil {
-		t.logger.Warn("StatusNotifierWatcher registration failed (will stay exported on session bus)", "error", err)
+		t.logger.Warn("StatusNotifierWatcher registration failed (will retry when watcher appears)", "error", err)
 	}
+	t.startWatcherMonitor()
 	return t, nil
 }
 
-// Close closes the underlying D-Bus connection.
+// Close closes the underlying D-Bus connection and stops watcher monitoring.
 func (t *SNITray) Close() error {
-	if t.conn != nil {
-		return t.conn.Close()
+	var err error
+	t.closeOnce.Do(func() {
+		if t.stopWatch != nil {
+			close(t.stopWatch)
+		}
+		t.wg.Wait()
+		if t.conn != nil {
+			err = t.conn.Close()
+		}
+	})
+	return err
+}
+
+func (t *SNITray) startWatcherMonitor() {
+	if err := t.conn.AddMatchSignal(
+		dbus.WithMatchObjectPath("/org/freedesktop/DBus"),
+		dbus.WithMatchInterface("org.freedesktop.DBus"),
+		dbus.WithMatchMember("NameOwnerChanged"),
+		dbus.WithMatchArg(0, watcherService),
+	); err != nil {
+		t.logger.Warn("failed to subscribe to StatusNotifierWatcher changes", "error", err)
+		return
 	}
-	return nil
+
+	sigCh := make(chan *dbus.Signal, 8)
+	t.conn.Signal(sigCh)
+
+	t.wg.Add(1)
+	go func() {
+		defer t.wg.Done()
+		defer t.conn.RemoveSignal(sigCh)
+		for {
+			select {
+			case <-t.stopWatch:
+				return
+			case sig, ok := <-sigCh:
+				if !ok {
+					return
+				}
+				if shouldReregisterWatcher(sig) {
+					if err := t.registerWithWatcher(); err != nil {
+						t.logger.Warn("StatusNotifierWatcher re-registration failed", "error", err)
+					} else {
+						t.logger.Info("re-registered tray icon with StatusNotifierWatcher")
+					}
+				}
+			}
+		}
+	}()
+}
+
+// shouldReregisterWatcher reports whether a D-Bus NameOwnerChanged signal
+// indicates org.kde.StatusNotifierWatcher acquired a new owner.
+func shouldReregisterWatcher(sig *dbus.Signal) bool {
+	if sig == nil || sig.Name != "org.freedesktop.DBus.NameOwnerChanged" || len(sig.Body) < 3 {
+		return false
+	}
+	name, ok1 := sig.Body[0].(string)
+	newOwner, ok2 := sig.Body[2].(string)
+	return ok1 && ok2 && name == watcherService && newOwner != ""
 }
 
 // UpdateState updates the tray icon, tooltip, and DBusMenu labels when state changes.
