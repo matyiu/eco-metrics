@@ -36,12 +36,11 @@ func runUI(args []string) int {
 	uiApp := NewApp(*mode, privilegeMode, paths)
 
 	err = wails.Run(&options.App{
-		Title:       "Eco-Metrics Agent",
-		Width:       560,
-		Height:      660,
-		MinWidth:    440,
-		MinHeight:   520,
-		StartHidden: true,
+		Title:     "Eco-Metrics Agent",
+		Width:     560,
+		Height:    660,
+		MinWidth:  440,
+		MinHeight: 520,
 		Linux: &wailslinux.Options{
 			ProgramName: "ecometrics-ui",
 		},
