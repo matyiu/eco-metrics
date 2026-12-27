@@ -237,15 +237,11 @@ export function EnergyRankingsSection({
                           <div className="font-semibold text-[var(--eco-text)] hover:text-[var(--eco-primary)]">
                             {item.deviceName}
                           </div>
-                          <div className="text-xs text-[var(--eco-text-muted)]">{item.deviceId}</div>
                         </button>
                       ) : (
-                        <>
-                          <div className="font-semibold text-[var(--eco-text)]">
-                            {item.deviceName}
-                          </div>
-                          <div className="text-xs text-[var(--eco-text-muted)]">{item.deviceId}</div>
-                        </>
+                        <div className="font-semibold text-[var(--eco-text)]">
+                          {item.deviceName}
+                        </div>
                       )}
                     </td>
                     <td className="px-4 py-3 text-[var(--eco-text-secondary)]">{item.lastUser}</td>
