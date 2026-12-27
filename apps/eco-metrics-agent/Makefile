@@ -1,4 +1,4 @@
-.PHONY: dev build test vet clean
+.PHONY: dev build test vet bench bench-live bench-agent clean
 
 VERSION ?= $(shell tr -d '[:space:]' < VERSION)
 GIT_SHA := $(shell git rev-parse --short HEAD 2>/dev/null || echo "nogit")
@@ -24,6 +24,17 @@ test:
 
 vet:
 	go vet -tags "$(PROD_TAGS)" ./...
+
+bench:
+	go test -bench=. -benchmem ./internal/adapters/linux/...
+
+bench-live:
+	ECOM_BENCH_LIVE=1 go test -bench=Live -benchmem ./internal/adapters/linux/...
+
+bench-agent:
+	@mkdir -p $(BIN_DIR)
+	CGO_ENABLED=0 go build -o $(BIN_DIR)/bench-agent ./cmd/bench-agent
+	@echo "Built static workload driver: $(BIN_DIR)/bench-agent"
 
 clean:
 	rm -rf $(BIN_DIR)

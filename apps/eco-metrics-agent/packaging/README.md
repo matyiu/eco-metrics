@@ -51,3 +51,27 @@ systemctl status ecometrics-agent.service
 stat -c '%a %U:%G %n' /run/ecometrics/agent.sock /etc/ecometrics
 journalctl -u ecometrics-agent -f
 ```
+
+## Benchmarks (ASR-3)
+
+Run deterministic fixture micro-benchmarks (no root required):
+
+```bash
+make bench
+```
+
+Run live hardware sensor benchmarks (requires `root` for SMBIOS/RAPL):
+
+```bash
+sudo ECOM_BENCH_LIVE=1 go test -bench=Live -benchmem ./internal/adapters/linux/...
+```
+
+Build and profile the shortened-cycle workload driver (`tick=2s`, `window=60s`,
+`duration=90s`) with `pidstat`:
+
+```bash
+make bench-agent
+sudo ./bin/bench-agent &
+PID=$!
+LC_ALL=C pidstat -u -r -h -p "$PID" 1
+```
