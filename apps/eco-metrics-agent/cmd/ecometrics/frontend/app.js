@@ -4,6 +4,10 @@ const state = {
   mode: "status",
   activeTab: "status",
   isFirstRun: false,
+  hasPkexec: true,
+  serviceInstalled: false,
+  installMode: "root",
+  rootlessAck: false,
   privilegeMode: "—",
   lastAgentState: "UNREACHABLE",
   pollTimer: null,
@@ -261,9 +265,101 @@ function updateFirstRunChrome() {
   const statusTab = document.querySelector('.tab[data-tab="status"]');
   statusTab.disabled = state.isFirstRun;
   document.getElementById("setup-callout").classList.toggle("hidden", !state.isFirstRun);
-  document.getElementById("btn-save-config").textContent = state.isFirstRun
-    ? "Save & Start Agent"
-    : "Save Configuration";
+
+  const showModePicker = state.isFirstRun && !state.serviceInstalled;
+  document.getElementById("setup-mode-card").classList.toggle("hidden", !showModePicker);
+
+  const radioRoot = document.getElementById("mode-root");
+  const radioRootless = document.getElementById("mode-rootless");
+  const pkexecHint = document.getElementById("pkexec-hint");
+  const rootActions = document.getElementById("root-install-actions");
+  const btnInstallRoot = document.getElementById("btn-install-root");
+  const ackRow = document.getElementById("rootless-ack-row");
+  const btnSave = document.getElementById("btn-save-config");
+
+  if (!showModePicker) {
+    btnSave.disabled = false;
+    btnSave.textContent = state.isFirstRun ? "Save & Start Agent" : "Save Configuration";
+    return;
+  }
+
+  radioRoot.disabled = !state.hasPkexec;
+  pkexecHint.classList.toggle("hidden", state.hasPkexec);
+  if (!state.hasPkexec && state.installMode === "root") {
+    state.installMode = "rootless";
+  }
+
+  radioRoot.checked = state.installMode === "root";
+  radioRootless.checked = state.installMode === "rootless";
+
+  const isRoot = state.installMode === "root";
+  rootActions.classList.toggle("hidden", !isRoot);
+  btnInstallRoot.disabled = !state.hasPkexec;
+  ackRow.classList.toggle("hidden", isRoot);
+
+  if (isRoot) {
+    btnSave.textContent = "Save Configuration";
+    btnSave.disabled = true;
+  } else {
+    btnSave.textContent = "Save & Start Rootless";
+    btnSave.disabled = !state.rootlessAck;
+  }
+}
+
+function wireSetupModeControls() {
+  const radioRoot = document.getElementById("mode-root");
+  const radioRootless = document.getElementById("mode-rootless");
+  const chkAck = document.getElementById("chk-rootless-ack");
+  const btnInstallRoot = document.getElementById("btn-install-root");
+
+  radioRoot.addEventListener("change", () => {
+    if (radioRoot.checked) {
+      state.installMode = "root";
+      updateFirstRunChrome();
+    }
+  });
+  radioRootless.addEventListener("change", () => {
+    if (radioRootless.checked) {
+      state.installMode = "rootless";
+      updateFirstRunChrome();
+    }
+  });
+  chkAck.addEventListener("change", () => {
+    state.rootlessAck = chkAck.checked;
+    updateFirstRunChrome();
+  });
+
+  btnInstallRoot.addEventListener("click", async () => {
+    btnInstallRoot.disabled = true;
+    showBanner("Requesting administrator authentication via pkexec...", "info");
+    try {
+      const res = await appApi().InstallRootService();
+      if (!res.ok) {
+        showBanner(res.error || "Root installation failed.", res.cancelled ? "info" : "error");
+        return;
+      }
+
+      const info = await appApi().GetBootstrapInfo();
+      state.serviceInstalled = info.serviceInstalled;
+      state.privilegeMode = info.privilegeMode;
+      state.isFirstRun = info.isFirstRun;
+      document.getElementById("socket-hint").textContent = info.socketPath;
+      document.getElementById("config-path-hint").textContent = info.configPath;
+      updateFirstRunChrome();
+      await loadConfig();
+
+      if (res.needsRelogin) {
+        showBanner("System service installed. Log out and back in (or run `newgrp ecometrics`) for socket access.", "success");
+      } else {
+        showBanner("System service installed and started.", "success");
+      }
+      await refreshStatus();
+    } catch (err) {
+      showBanner(`Root installation failed: ${err}`, "error");
+    } finally {
+      updateFirstRunChrome();
+    }
+  });
 }
 
 async function loadConfig() {
@@ -346,6 +442,7 @@ async function init() {
   });
 
   wireStatusControls();
+  wireSetupModeControls();
   wireConfigForm();
 
   const api = appApi();
@@ -354,6 +451,8 @@ async function init() {
   const info = await api.GetBootstrapInfo();
   state.mode = info.mode;
   state.isFirstRun = info.isFirstRun;
+  state.hasPkexec = info.hasPkexec;
+  state.serviceInstalled = info.serviceInstalled;
   state.privilegeMode = info.privilegeMode;
   document.getElementById("socket-hint").textContent = info.socketPath;
   document.getElementById("config-path-hint").textContent = info.configPath;

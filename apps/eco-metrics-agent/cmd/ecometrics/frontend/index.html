@@ -130,8 +130,51 @@
             </svg>
             <strong>Initial setup required</strong>
           </div>
-          <p>Save these settings to create <code>config.json</code>. The agent daemon will attempt to start automatically right after.</p>
+          <p>Choose how Eco-Metrics should run on this machine, then save <code>config.json</code>.</p>
         </div>
+
+        <section id="setup-mode-card" class="card hidden" aria-labelledby="setup-mode-legend">
+          <fieldset class="mode-fieldset">
+            <legend id="setup-mode-legend" class="mode-legend">Installation Mode</legend>
+
+            <label class="mode-option" for="mode-root">
+              <input id="mode-root" type="radio" name="installMode" value="root" checked />
+              <div class="mode-copy">
+                <div class="mode-head">
+                  <strong>System service (root)</strong>
+                  <span class="mode-pill recommended">Recommended</span>
+                </div>
+                <p>Installs <code>ecometrics-agent.service</code> via <code>pkexec</code> with <code>0660 root:ecometrics</code> socket permissions. Reads real SMBIOS UUID, RAPL CPU power, and CUPS print deltas across reboots.</p>
+                <p id="pkexec-hint" class="mode-note hidden"><code>pkexec</code> was not found. Run <code>sudo ecometrics install</code> in a terminal instead.</p>
+              </div>
+            </label>
+
+            <label class="mode-option" for="mode-rootless">
+              <input id="mode-rootless" type="radio" name="installMode" value="rootless" />
+              <div class="mode-copy">
+                <div class="mode-head">
+                  <strong>Rootless user mode (XDG)</strong>
+                  <span class="mode-pill">Limited</span>
+                </div>
+                <p>Runs only during your desktop session with no root prompt. Before continuing, note these limitations:</p>
+                <ul class="limit-list">
+                  <li><code>hardware.cpu.powerWatts</code> reports <code>null</code> when RAPL (<code>energy_uj</code>) is unreadable (<code>EACCES</code>).</li>
+                  <li><code>device.id</code> falls back to <code>/etc/machine-id</code> SHA-256 instead of SMBIOS UUID.</li>
+                  <li>No <code>systemd</code> system service; stores files in XDG directories (<code>~/.config/ecometrics</code>, <code>~/.local/state/ecometrics</code>, <code>$XDG_RUNTIME_DIR/ecometrics</code>).</li>
+                </ul>
+              </div>
+            </label>
+          </fieldset>
+
+          <div id="root-install-actions" class="actions">
+            <button id="btn-install-root" class="btn btn-primary" type="button">Install System Service (pkexec)</button>
+          </div>
+
+          <label id="rootless-ack-row" class="ack-row hidden" for="chk-rootless-ack">
+            <input id="chk-rootless-ack" type="checkbox" />
+            <span>I understand the limitations of rootless mode and want to continue.</span>
+          </label>
+        </section>
 
         <form id="config-form" class="card" novalidate>
           <div class="section-head">

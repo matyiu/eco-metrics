@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"strings"
 	"syscall"
 	"time"
@@ -18,11 +19,21 @@ import (
 
 // BootstrapInfo is loaded once when the window opens.
 type BootstrapInfo struct {
-	Mode          string `json:"mode"`
-	IsFirstRun    bool   `json:"isFirstRun"`
-	ConfigPath    string `json:"configPath"`
-	SocketPath    string `json:"socketPath"`
-	PrivilegeMode string `json:"privilegeMode"`
+	Mode             string `json:"mode"`
+	IsFirstRun       bool   `json:"isFirstRun"`
+	ConfigPath       string `json:"configPath"`
+	SocketPath       string `json:"socketPath"`
+	PrivilegeMode    string `json:"privilegeMode"`
+	HasPkexec        bool   `json:"hasPkexec"`
+	ServiceInstalled bool   `json:"serviceInstalled"`
+}
+
+// InstallResult reports the outcome of a privileged pkexec root installation.
+type InstallResult struct {
+	OK           bool   `json:"ok"`
+	Cancelled    bool   `json:"cancelled"`
+	NeedsRelogin bool   `json:"needsRelogin"`
+	Error        string `json:"error,omitempty"`
 }
 
 // StatusResult wraps GET /v1/status with reachability state.
@@ -112,12 +123,61 @@ func (a *App) GetBootstrapInfo() BootstrapInfo {
 	if isFirstRun {
 		mode = "setup"
 	}
+	_, pkexecErr := exec.LookPath("pkexec")
+	_, svcErr := os.Stat(systemdUnitPath)
 	return BootstrapInfo{
-		Mode:          mode,
-		IsFirstRun:    isFirstRun,
-		ConfigPath:    a.paths.ConfigFile,
-		SocketPath:    a.paths.IPCSocket,
-		PrivilegeMode: string(a.privilegeMode),
+		Mode:             mode,
+		IsFirstRun:       isFirstRun,
+		ConfigPath:       a.paths.ConfigFile,
+		SocketPath:       a.paths.IPCSocket,
+		PrivilegeMode:    string(a.privilegeMode),
+		HasPkexec:        pkexecErr == nil,
+		ServiceInstalled: svcErr == nil,
+	}
+}
+
+// InstallRootService prompts for administrator privileges via pkexec to install
+// and enable the canonical systemd root service (ecometrics-agent.service).
+func (a *App) InstallRootService() InstallResult {
+	pkexecPath, err := exec.LookPath("pkexec")
+	if err != nil {
+		return InstallResult{Error: "pkexec is not available. Run `sudo ecometrics install` in a terminal instead."}
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return InstallResult{Error: fmt.Sprintf("resolve executable: %v", err)}
+	}
+
+	args := []string{exe, "install"}
+	if u, err := user.Current(); err == nil && u.Username != "" && u.Username != "root" {
+		args = append(args, "--user", u.Username)
+	}
+
+	cmd := exec.Command(pkexecPath, args...)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && (exitErr.ExitCode() == 126 || exitErr.ExitCode() == 127) {
+			return InstallResult{Cancelled: true, Error: "Administrator authentication was cancelled."}
+		}
+		msg := strings.TrimSpace(string(output))
+		if msg == "" {
+			msg = err.Error()
+		}
+		return InstallResult{Error: fmt.Sprintf("Root installation failed: %s", msg)}
+	}
+
+	// Switch the UI client context to FHS root paths so subsequent calls hit the service.
+	if priv, paths, err := outbox.ResolveClientPaths(); err == nil {
+		a.privilegeMode = priv
+		a.paths = paths
+		a.configStore = outbox.NewConfigStore(paths.ConfigFile)
+		a.ipcClient = ipc.NewClient(paths.IPCSocket, 2*time.Second)
+	}
+
+	return InstallResult{
+		OK:           true,
+		NeedsRelogin: os.Geteuid() != 0,
 	}
 }
 

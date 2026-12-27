@@ -1,9 +1,5 @@
 package main
 
-// NOTE: Transitional installer for local testing purposes only.
-// This subcommand will be replaced or superseded once the final Linux
-// distribution/packaging strategy (e.g., .deb, .rpm, PKGBUILD, or nfpm) is decided.
-
 import (
 	"errors"
 	"flag"
@@ -15,6 +11,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/packaging"
 )
 
 const (
@@ -29,6 +27,7 @@ const (
 func runInstall(args []string) int {
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	windowInterval := fs.Int("window-interval", 0, "optional ECOM_WINDOW_INTERVAL_SEC for testing (0 = default 300s)")
+	targetUser := fs.String("user", "", "desktop user to add to the ecometrics group (defaults to SUDO_USER or PKEXEC_UID)")
 	noStart := fs.Bool("no-start", false, "install files without enabling/starting the systemd service")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -63,12 +62,12 @@ func runInstall(args []string) int {
 		return 1
 	}
 
-	sudoUser := strings.TrimSpace(os.Getenv("SUDO_USER"))
-	if sudoUser != "" && sudoUser != "root" {
-		if err := runCmd("usermod", "-aG", ecometricsGroupName, sudoUser); err != nil {
-			fmt.Fprintf(os.Stderr, "ecometrics install: warn: failed to add %q to %s: %v\n", sudoUser, ecometricsGroupName, err)
+	invokingUser := resolveInvokingUser(*targetUser, os.Getenv("SUDO_USER"), os.Getenv("PKEXEC_UID"))
+	if invokingUser != "" {
+		if err := runCmd("usermod", "-aG", ecometricsGroupName, invokingUser); err != nil {
+			fmt.Fprintf(os.Stderr, "ecometrics install: warn: failed to add %q to %s: %v\n", invokingUser, ecometricsGroupName, err)
 		} else {
-			fmt.Printf("Added user %q to group %q\n", sudoUser, ecometricsGroupName)
+			fmt.Printf("Added user %q to group %q\n", invokingUser, ecometricsGroupName)
 		}
 	}
 
@@ -117,9 +116,9 @@ func runInstall(args []string) int {
 		}
 	}
 
-	fmt.Println("\nDone (transitional local test install).")
-	if sudoUser != "" && sudoUser != "root" {
-		fmt.Printf("Note: log out and back in (or run `newgrp %s`) so %q picks up the new group.\n", ecometricsGroupName, sudoUser)
+	fmt.Println("\nDone.")
+	if invokingUser != "" {
+		fmt.Printf("Note: log out and back in (or run `newgrp %s`) so %q picks up the new group.\n", ecometricsGroupName, invokingUser)
 	}
 	fmt.Println("Logs:    journalctl -u ecometrics-agent -f")
 	fmt.Println("Tray:    ecometrics tray")
@@ -167,37 +166,31 @@ func runUninstall(args []string) int {
 }
 
 func buildSystemdUnit(windowIntervalSec int) string {
-	var b strings.Builder
-	b.WriteString(`[Unit]
-Description=Eco-Metrics Linux Device Agent (transitional test install)
-After=network-online.target dbus.service
-Wants=network-online.target
-
-[Service]
-Type=simple
-ExecStart=/usr/local/bin/ecometrics agent
-Restart=on-failure
-RestartSec=5
-`)
+	unit := packaging.ServiceUnit
 	if windowIntervalSec > 0 {
-		fmt.Fprintf(&b, "Environment=ECOM_WINDOW_INTERVAL_SEC=%d\n", windowIntervalSec)
+		envLine := fmt.Sprintf("RestartSec=5\nEnvironment=ECOM_WINDOW_INTERVAL_SEC=%d", windowIntervalSec)
+		unit = strings.Replace(unit, "RestartSec=5", envLine, 1)
 	}
-	b.WriteString(`
-[Install]
-WantedBy=multi-user.target
-`)
-	return b.String()
+	return unit
 }
 
 func buildAutostartDesktop() string {
-	return `[Desktop Entry]
-Type=Application
-Name=Eco-Metrics Tray
-Comment=System tray controller for the Eco-Metrics device agent (transitional test install)
-Exec=/usr/local/bin/ecometrics tray
-Terminal=false
-Categories=Utility;
-`
+	return packaging.TrayDesktop
+}
+
+func resolveInvokingUser(flagUser, sudoUser, pkexecUID string) string {
+	for _, candidate := range []string{strings.TrimSpace(flagUser), strings.TrimSpace(sudoUser)} {
+		if candidate != "" && candidate != "root" {
+			return candidate
+		}
+	}
+	uid := strings.TrimSpace(pkexecUID)
+	if uid != "" && uid != "0" {
+		if u, err := user.LookupId(uid); err == nil && u.Username != "" && u.Username != "root" {
+			return u.Username
+		}
+	}
+	return ""
 }
 
 func ensureGroup(name string) (int, error) {
