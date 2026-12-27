@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -28,12 +29,13 @@ type BootstrapInfo struct {
 	ServiceInstalled bool   `json:"serviceInstalled"`
 }
 
-// InstallResult reports the outcome of a privileged pkexec root installation.
+// InstallResult reports the outcome of a privileged root installation.
 type InstallResult struct {
-	OK           bool   `json:"ok"`
-	Cancelled    bool   `json:"cancelled"`
-	NeedsRelogin bool   `json:"needsRelogin"`
-	Error        string `json:"error,omitempty"`
+	OK            bool   `json:"ok"`
+	Cancelled     bool   `json:"cancelled"`
+	NeedsPassword bool   `json:"needsPassword"`
+	NeedsRelogin  bool   `json:"needsRelogin"`
+	Error         string `json:"error,omitempty"`
 }
 
 // StatusResult wraps GET /v1/status with reachability state.
@@ -136,29 +138,32 @@ func (a *App) GetBootstrapInfo() BootstrapInfo {
 	}
 }
 
-// InstallRootService prompts for administrator privileges via pkexec to install
-// and enable the canonical systemd root service (ecometrics-agent.service).
+// InstallRootService prompts for administrator privileges via pkexec
+// (--disable-internal-agent so it never falls back to a hidden terminal prompt).
+// If no graphical polkit agent is running, it returns NeedsPassword=true so the
+// UI can display its built-in sudo password dialog (working on any distro/DE).
 func (a *App) InstallRootService() InstallResult {
 	pkexecPath, err := exec.LookPath("pkexec")
 	if err != nil {
-		return InstallResult{Error: "pkexec is not available. Run `sudo ecometrics install` in a terminal instead."}
+		if _, sudoErr := exec.LookPath("sudo"); sudoErr == nil {
+			return InstallResult{NeedsPassword: true}
+		}
+		return InstallResult{Error: "Neither pkexec nor sudo was found. Run the installer as root in a terminal."}
 	}
 	exe, err := os.Executable()
 	if err != nil {
 		return InstallResult{Error: fmt.Sprintf("resolve executable: %v", err)}
 	}
 
-	args := []string{exe, "install"}
-	if u, err := user.Current(); err == nil && u.Username != "" && u.Username != "root" {
-		args = append(args, "--user", u.Username)
-	}
+	args := buildRootInstallArgs(exe)
+	pkArgs := append([]string{"--disable-internal-agent"}, args...)
 
-	cmd := exec.Command(pkexecPath, args...)
+	cmd := exec.Command(pkexecPath, pkArgs...)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) && (exitErr.ExitCode() == 126 || exitErr.ExitCode() == 127) {
-			return InstallResult{Cancelled: true, Error: "Administrator authentication was cancelled."}
+		if errors.As(err, &exitErr) {
+			return classifyPkexecError(exitErr.ExitCode(), string(output), hasBinary("sudo"))
 		}
 		msg := strings.TrimSpace(string(output))
 		if msg == "" {
@@ -167,18 +172,100 @@ func (a *App) InstallRootService() InstallResult {
 		return InstallResult{Error: fmt.Sprintf("Root installation failed: %s", msg)}
 	}
 
-	// Switch the UI client context to FHS root paths so subsequent calls hit the service.
+	a.refreshClientPaths()
+	return InstallResult{
+		OK:           true,
+		NeedsRelogin: os.Geteuid() != 0,
+	}
+}
+
+// InstallRootServiceWithPassword runs `sudo -k -S -p "" <exe> install ...`
+// passing the password strictly over stdin (never argv or logs).
+func (a *App) InstallRootServiceWithPassword(password string) InstallResult {
+	if password == "" {
+		return InstallResult{NeedsPassword: true, Error: "Password cannot be empty."}
+	}
+	sudoPath, err := exec.LookPath("sudo")
+	if err != nil {
+		return InstallResult{Error: "sudo is not available. Run the installer as root in a terminal."}
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return InstallResult{Error: fmt.Sprintf("resolve executable: %v", err)}
+	}
+
+	pwBuf := []byte(password + "\n")
+	defer func() {
+		for i := range pwBuf {
+			pwBuf[i] = 0
+		}
+	}()
+
+	args := append([]string{"-k", "-S", "-p", ""}, buildRootInstallArgs(exe)...)
+	cmd := exec.Command(sudoPath, args...)
+	cmd.Stdin = bytes.NewReader(pwBuf)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		outStr := strings.ToLower(strings.TrimSpace(string(output)))
+		if strings.Contains(outStr, "incorrect password") || strings.Contains(outStr, "sorry, try again") || strings.Contains(outStr, "authentication failure") {
+			return InstallResult{NeedsPassword: true, Error: "Incorrect password. Please try again."}
+		}
+		msg := strings.TrimSpace(string(output))
+		if msg == "" {
+			msg = err.Error()
+		}
+		return InstallResult{Error: fmt.Sprintf("Root installation failed: %s", msg)}
+	}
+
+	a.refreshClientPaths()
+	return InstallResult{
+		OK:           true,
+		NeedsRelogin: os.Geteuid() != 0,
+	}
+}
+
+func (a *App) refreshClientPaths() {
 	if priv, paths, err := outbox.ResolveClientPaths(); err == nil {
 		a.privilegeMode = priv
 		a.paths = paths
 		a.configStore = outbox.NewConfigStore(paths.ConfigFile)
 		a.ipcClient = ipc.NewClient(paths.IPCSocket, 2*time.Second)
 	}
+}
 
-	return InstallResult{
-		OK:           true,
-		NeedsRelogin: os.Geteuid() != 0,
+func buildRootInstallArgs(exe string) []string {
+	args := []string{exe, "install"}
+	if u, err := user.Current(); err == nil && u.Username != "" && u.Username != "root" {
+		args = append(args, "--user", u.Username)
 	}
+	return args
+}
+
+func hasBinary(name string) bool {
+	_, err := exec.LookPath(name)
+	return err == nil
+}
+
+func classifyPkexecError(exitCode int, output string, sudoAvailable bool) InstallResult {
+	lower := strings.ToLower(strings.TrimSpace(output))
+	noAgent := strings.Contains(lower, "no authentication agent") ||
+		strings.Contains(lower, "could not authenticate") ||
+		strings.Contains(lower, "authorization could not be obtained") ||
+		strings.Contains(lower, "not authorized") && lower != "" && !strings.Contains(lower, "dismissed")
+
+	// When pkexec runs with --disable-internal-agent and no DE polkit agent is
+	// registered on D-Bus, it exits 127 without a "dismissed" message.
+	if (noAgent || (exitCode == 127 && !strings.Contains(lower, "dismissed"))) && sudoAvailable {
+		return InstallResult{NeedsPassword: true}
+	}
+	if exitCode == 126 || exitCode == 127 || strings.Contains(lower, "dismissed") {
+		return InstallResult{Cancelled: true, Error: "Administrator authentication was cancelled."}
+	}
+	msg := strings.TrimSpace(output)
+	if msg == "" {
+		msg = fmt.Sprintf("pkexec exited with code %d", exitCode)
+	}
+	return InstallResult{Error: fmt.Sprintf("Root installation failed: %s", msg)}
 }
 
 // GetStatus queries GET /v1/status over UDS.

@@ -51,3 +51,52 @@ func TestResolveInvokingUser(t *testing.T) {
 		})
 	}
 }
+
+func TestClassifyPkexecError(t *testing.T) {
+	tests := []struct {
+		name          string
+		exitCode      int
+		output        string
+		sudoAvailable bool
+		wantPassword  bool
+		wantCancelled bool
+	}{
+		{
+			name:          "no polkit agent falls back to password dialog when sudo exists",
+			exitCode:      127,
+			output:        "Error executing command as another user: No authentication agent found.",
+			sudoAvailable: true,
+			wantPassword:  true,
+		},
+		{
+			name:          "exit 127 without dismissed message falls back when sudo exists",
+			exitCode:      127,
+			output:        "Error executing command as another user: Not authorized",
+			sudoAvailable: true,
+			wantPassword:  true,
+		},
+		{
+			name:          "user dismissed polkit prompt stays cancelled",
+			exitCode:      126,
+			output:        "Error executing command as another user: Request dismissed",
+			sudoAvailable: true,
+			wantCancelled: true,
+		},
+		{
+			name:          "no sudo reports cancelled cleanly",
+			exitCode:      127,
+			output:        "No authentication agent found.",
+			sudoAvailable: false,
+			wantCancelled: true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			res := classifyPkexecError(tc.exitCode, tc.output, tc.sudoAvailable)
+			if res.NeedsPassword != tc.wantPassword || res.Cancelled != tc.wantCancelled {
+				t.Fatalf("classifyPkexecError(%d, %q, %v) = %+v, want password=%v cancelled=%v",
+					tc.exitCode, tc.output, tc.sudoAvailable, res, tc.wantPassword, tc.wantCancelled)
+			}
+		})
+	}
+}

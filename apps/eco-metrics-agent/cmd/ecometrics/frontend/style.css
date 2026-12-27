@@ -640,6 +640,12 @@ dialog::backdrop {
   margin-top: 4px;
 }
 
+.dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .mode-fieldset {
   border: 0;
   margin: 0;

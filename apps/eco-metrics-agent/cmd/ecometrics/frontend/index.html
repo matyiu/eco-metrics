@@ -144,8 +144,8 @@
                   <strong>System service (root)</strong>
                   <span class="mode-pill recommended">Recommended</span>
                 </div>
-                <p>Installs <code>ecometrics-agent.service</code> via <code>pkexec</code> with <code>0660 root:ecometrics</code> socket permissions. Reads real SMBIOS UUID, RAPL CPU power, and CUPS print deltas across reboots.</p>
-                <p id="pkexec-hint" class="mode-note hidden"><code>pkexec</code> was not found. Run <code>sudo ecometrics install</code> in a terminal instead.</p>
+                <p>Installs <code>ecometrics-agent.service</code> with <code>0660 root:ecometrics</code> socket permissions. Reads real SMBIOS UUID, RAPL CPU power, and CUPS print deltas across reboots.</p>
+                <p id="pkexec-hint" class="mode-note hidden">No desktop polkit agent detected — you will be prompted for your <code>sudo</code> password in a dialog.</p>
               </div>
             </label>
 
@@ -167,7 +167,7 @@
           </fieldset>
 
           <div id="root-install-actions" class="actions">
-            <button id="btn-install-root" class="btn btn-primary" type="button">Install System Service (pkexec)</button>
+            <button id="btn-install-root" class="btn btn-primary" type="button">Install System Service</button>
           </div>
 
           <label id="rootless-ack-row" class="ack-row hidden" for="chk-rootless-ack">
@@ -234,6 +234,22 @@
     <form method="dialog" class="dialog-actions">
       <button value="cancel" class="btn btn-secondary" autofocus>Cancel</button>
       <button value="stop" class="btn btn-danger">Stop Agent</button>
+    </form>
+  </dialog>
+
+  <dialog id="sudo-modal" aria-labelledby="sudo-title">
+    <h1 id="sudo-title" class="dialog-title">Administrator Password Required</h1>
+    <p class="dialog-body">No graphical polkit agent is active in this desktop session. Enter your <code>sudo</code> password to install <code>ecometrics-agent.service</code>.</p>
+    <form id="sudo-form" class="dialog-form" novalidate>
+      <div class="field">
+        <label for="sudo-password">Password</label>
+        <input id="sudo-password" type="password" autocomplete="current-password" required />
+        <span id="sudo-error" class="field-error"></span>
+      </div>
+      <div class="dialog-actions">
+        <button id="sudo-cancel" type="button" class="btn btn-secondary">Cancel</button>
+        <button id="sudo-submit" type="submit" class="btn btn-primary">Authenticate &amp; Install</button>
+      </div>
     </form>
   </dialog>
 

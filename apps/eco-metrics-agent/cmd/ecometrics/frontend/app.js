@@ -283,18 +283,15 @@ function updateFirstRunChrome() {
     return;
   }
 
-  radioRoot.disabled = !state.hasPkexec;
+  radioRoot.disabled = false;
   pkexecHint.classList.toggle("hidden", state.hasPkexec);
-  if (!state.hasPkexec && state.installMode === "root") {
-    state.installMode = "rootless";
-  }
 
   radioRoot.checked = state.installMode === "root";
   radioRootless.checked = state.installMode === "rootless";
 
   const isRoot = state.installMode === "root";
   rootActions.classList.toggle("hidden", !isRoot);
-  btnInstallRoot.disabled = !state.hasPkexec;
+  btnInstallRoot.disabled = false;
   ackRow.classList.toggle("hidden", isRoot);
 
   if (isRoot) {
@@ -329,31 +326,97 @@ function wireSetupModeControls() {
     updateFirstRunChrome();
   });
 
-  btnInstallRoot.addEventListener("click", async () => {
-    btnInstallRoot.disabled = true;
-    showBanner("Requesting administrator authentication via pkexec...", "info");
+  const sudoModal = document.getElementById("sudo-modal");
+  const sudoForm = document.getElementById("sudo-form");
+  const sudoPassword = document.getElementById("sudo-password");
+  const sudoError = document.getElementById("sudo-error");
+  const sudoCancel = document.getElementById("sudo-cancel");
+  const sudoSubmit = document.getElementById("sudo-submit");
+
+  async function finalizeRootInstall(res) {
+    const info = await appApi().GetBootstrapInfo();
+    state.serviceInstalled = info.serviceInstalled;
+    state.privilegeMode = info.privilegeMode;
+    state.isFirstRun = info.isFirstRun;
+    document.getElementById("socket-hint").textContent = info.socketPath;
+    document.getElementById("config-path-hint").textContent = info.configPath;
+    updateFirstRunChrome();
+    await loadConfig();
+
+    if (res.needsRelogin) {
+      showBanner("System service installed. Log out and back in (or run `newgrp ecometrics`) for socket access.", "success");
+    } else {
+      showBanner("System service installed and started.", "success");
+    }
+    await refreshStatus();
+  }
+
+  function openSudoDialog(initialError = "") {
+    sudoPassword.value = "";
+    sudoError.textContent = initialError;
+    if (!sudoModal.open) {
+      sudoModal.showModal();
+    }
+    sudoPassword.focus();
+  }
+
+  sudoCancel.addEventListener("click", () => {
+    sudoPassword.value = "";
+    sudoError.textContent = "";
+    sudoModal.close();
+    showBanner("Administrator authentication was cancelled.", "info");
+  });
+
+  sudoForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const pw = sudoPassword.value;
+    if (!pw) {
+      sudoError.textContent = "Password cannot be empty.";
+      sudoPassword.focus();
+      return;
+    }
+
+    sudoSubmit.disabled = true;
+    sudoError.textContent = "";
     try {
-      const res = await appApi().InstallRootService();
-      if (!res.ok) {
-        showBanner(res.error || "Root installation failed.", res.cancelled ? "info" : "error");
+      const res = await appApi().InstallRootServiceWithPassword(pw);
+      sudoPassword.value = "";
+      if (res.ok) {
+        sudoModal.close();
+        await finalizeRootInstall(res);
         return;
       }
-
-      const info = await appApi().GetBootstrapInfo();
-      state.serviceInstalled = info.serviceInstalled;
-      state.privilegeMode = info.privilegeMode;
-      state.isFirstRun = info.isFirstRun;
-      document.getElementById("socket-hint").textContent = info.socketPath;
-      document.getElementById("config-path-hint").textContent = info.configPath;
-      updateFirstRunChrome();
-      await loadConfig();
-
-      if (res.needsRelogin) {
-        showBanner("System service installed. Log out and back in (or run `newgrp ecometrics`) for socket access.", "success");
-      } else {
-        showBanner("System service installed and started.", "success");
+      if (res.needsPassword) {
+        sudoError.textContent = res.error || "Incorrect password. Please try again.";
+        sudoPassword.focus();
+        return;
       }
-      await refreshStatus();
+      sudoModal.close();
+      showBanner(res.error || "Root installation failed.", "error");
+    } catch (err) {
+      sudoPassword.value = "";
+      sudoModal.close();
+      showBanner(`Root installation failed: ${err}`, "error");
+    } finally {
+      sudoSubmit.disabled = false;
+    }
+  });
+
+  btnInstallRoot.addEventListener("click", async () => {
+    btnInstallRoot.disabled = true;
+    showBanner("Requesting administrator authentication...", "info");
+    try {
+      const res = await appApi().InstallRootService();
+      if (res.ok) {
+        await finalizeRootInstall(res);
+        return;
+      }
+      if (res.needsPassword) {
+        showBanner("", "info");
+        openSudoDialog(res.error || "");
+        return;
+      }
+      showBanner(res.error || "Root installation failed.", res.cancelled ? "info" : "error");
     } catch (err) {
       showBanner(`Root installation failed: ${err}`, "error");
     } finally {
