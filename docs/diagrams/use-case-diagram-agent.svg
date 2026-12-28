@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-408 -88 1296 1196" width="1296" height="1196">
+  <defs>
+    <marker id="canvas-ah" markerWidth="10" markerHeight="10" refX="8.5" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect x="-408" y="-88" width="1296" height="1196" fill="#ffffff"/>
+  
+    <rect x="0" y="-40" width="460" height="1100" rx="12" fill="#f8fafc" stroke="#64748b" stroke-width="2" stroke-dasharray="6 4"/>
+    <text x="16" y="-16" font-family="Inter, system-ui, sans-serif" font-size="15" font-weight="700" fill="#334155">Ecometrics Local Agent</text>
+  
+  <line x1="-120" y1="225" x2="40" y2="55" stroke="#475569" stroke-width="1.6"/>
+<line x1="-120" y1="225" x2="40" y2="170" stroke="#475569" stroke-width="1.6"/>
+<line x1="-120" y1="225" x2="40" y2="285" stroke="#475569" stroke-width="1.6"/>
+<line x1="-120" y1="225" x2="40" y2="400" stroke="#475569" stroke-width="1.6"/>
+<line x1="-120" y1="225" x2="40" y2="515" stroke="#475569" stroke-width="1.6"/>
+<line x1="-120" y1="630" x2="40" y2="515" stroke="#475569" stroke-width="1.6"/>
+<line x1="-120" y1="630" x2="40" y2="630" stroke="#475569" stroke-width="1.6"/>
+<line x1="-120" y1="630" x2="40" y2="745" stroke="#475569" stroke-width="1.6"/>
+<line x1="-120" y1="630" x2="40" y2="55" stroke="#475569" stroke-width="1.6"/>
+<line x1="-120" y1="630" x2="40" y2="860" stroke="#475569" stroke-width="1.6"/>
+<line x1="-120" y1="630" x2="40" y2="975" stroke="#475569" stroke-width="1.6"/>
+<line x1="420" y1="515" x2="580" y2="515" stroke="#475569" stroke-width="1.6" marker-end="url(#canvas-ah)"/>
+  <rect x="-360" y="170" width="240" height="110" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.8"/>
+<text x="-240" y="198" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">«actor»</text>
+<text x="-240" y="217" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">OperatingSystem</text>
+<text x="-240" y="236" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="middle">systemd / logind + kernel timer</text>
+<rect x="-360" y="575" width="240" height="110" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.8"/>
+<text x="-240" y="603" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">«actor»</text>
+<text x="-240" y="622" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">User</text>
+<text x="-240" y="641" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="middle">System Tray &amp; Settings GUI</text>
+<rect x="40" y="10" width="380" height="90" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.8"/>
+<text x="230" y="38" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">UC-01: Initialize Agent</text>
+<text x="230" y="57" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="middle">Load config, open outbox, resolve deviceId</text>
+<rect x="40" y="125" width="380" height="90" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.8"/>
+<text x="230" y="153" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">UC-05: Handle Suspend &amp; Shutdown</text>
+<text x="230" y="172" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="middle">Discard partial window, keep frozen snapshots</text>
+<rect x="40" y="240" width="380" height="90" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.8"/>
+<text x="230" y="268" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">UC-02: Sample Telemetry</text>
+<text x="230" y="287" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="middle">Poll CPU, display, session &amp; print deltas</text>
+<rect x="40" y="355" width="380" height="90" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.8"/>
+<text x="230" y="383" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">UC-03: Freeze 5-Min Window</text>
+<text x="230" y="402" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="middle">Freeze v1.0 snapshot &amp; persist FIFO (7-day cap)</text>
+<rect x="40" y="470" width="380" height="90" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.8"/>
+<text x="230" y="498" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">UC-04: Send Pending Telemetry</text>
+<text x="230" y="517" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="middle">Send queued snapshots FIFO with backoff</text>
+<rect x="40" y="585" width="380" height="90" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.8"/>
+<text x="230" y="613" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">UC-06: Inspect Agent Status</text>
+<text x="230" y="632" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="middle">View daemon health, permissions &amp; queue</text>
+<rect x="40" y="700" width="380" height="90" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.8"/>
+<text x="230" y="728" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">UC-07: Configure Agent Settings</text>
+<text x="230" y="747" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="middle">Validate &amp; apply config from Settings GUI</text>
+<rect x="580" y="460" width="260" height="110" rx="10" fill="#ffedd5" stroke="#ea580c" stroke-width="1.8"/>
+<text x="710" y="488" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">«actor / supporting»</text>
+<text x="710" y="507" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">IngestionGateway</text>
+<text x="710" y="526" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="middle">Phase 1 HTTP backend</text>
+<rect x="40" y="815" width="380" height="90" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.8"/>
+<text x="230" y="843" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">UC-08: Pause / Resume Sampling</text>
+<text x="230" y="862" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="middle">Pause or resume telemetry collection (keep tray &amp; service alive)</text>
+<rect x="40" y="930" width="380" height="90" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.8"/>
+<text x="230" y="958" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">UC-09: Stop Agent</text>
+<text x="230" y="977" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="middle">Discard partial window, stop service &amp; close System Tray GUI</text>
+</svg>

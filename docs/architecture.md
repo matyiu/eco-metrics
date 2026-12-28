@@ -140,6 +140,17 @@ flowchart TB
 - **`LifecycleWatcher`:** Subscribes to `systemd-logind` `PrepareForSleep` and `SIGTERM`/`SIGINT` so suspend gaps never inflate `afkSeconds`.
 - **`IPCServer`:** Serves `/v1/status`, `/v1/config`, `/v1/sync`, `/v1/pause`, `/v1/stop`, and `/v1/session/activity` (tray idle handoff).
 
+### Detailed Agent Diagrams
+
+Exported directly from Excalidraw and Canvas (see [diagrams/README.md](diagrams/README.md)):
+
+- **Use cases (`UC-01`–`UC-09`):** [use-case-diagram-agent.svg](diagrams/use-case-diagram-agent.svg)
+- **Sampling & write-ahead outbox (`UC-02`, `UC-03`):** [activity-1-sampling-loop.svg](diagrams/activity-1-sampling-loop.svg)
+- **FIFO upload & backoff (`UC-04`):** [activity-2-sending-saved-data.svg](diagrams/activity-2-sending-saved-data.svg)
+- **Sleep, pause, shutdown & stop (`UC-05`, `UC-08`, `UC-09`):** [activity-3-lifecycle-events.svg](diagrams/activity-3-lifecycle-events.svg)
+- **Tray menu & Wails dialog navigation:** [interface-navigation-map.svg](diagrams/interface-navigation-map.svg)
+- **Full CSP class & concurrency model:** [class-diagram-agent.svg](diagrams/class-diagram-agent.svg)
+
 ## 4. Core Domain Model & Invariants
 
 | Entity / Value Object | Identity & Granularity | Key Rule / Invariant |
