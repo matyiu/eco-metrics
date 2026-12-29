@@ -25,6 +25,7 @@ export interface OwidCsvProviderOptions {
 
 interface ParsedColumnMap {
   readonly codeIdx: number;
+  readonly entityIdx: number;
   readonly yearIdx: number;
   readonly dayIdx: number;
   readonly intensityIdx: number;
@@ -156,7 +157,8 @@ export function parseOwidEmissionFactorsCsv(
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i]!;
     const rawCode = row[columns.codeIdx]?.trim().toUpperCase() ?? '';
-    const countryCode = normalizeCountryCode(rawCode);
+    const rawEntity = columns.entityIdx >= 0 ? (row[columns.entityIdx]?.trim().toUpperCase() ?? '') : '';
+    const countryCode = normalizeCountryCode(rawCode, rawEntity);
     if (!countryCode) continue;
     if (requested && !requested.has(countryCode)) continue;
 
@@ -213,6 +215,7 @@ function detectColumns(header: readonly string[]): ParsedColumnMap | null {
     header.findIndex((col) => candidates.includes(col.toLowerCase()));
 
   const codeIdx = indexOf(['iso_code', 'code']);
+  const entityIdx = indexOf(['country', 'entity']);
   const intensityIdx = indexOf(['carbon_intensity_elec', 'co2_intensity__gco2_kwh']);
   const yearIdx = indexOf(['year']);
   const dayIdx = indexOf(['day']);
@@ -222,12 +225,12 @@ function detectColumns(header: readonly string[]): ParsedColumnMap | null {
     return null;
   }
 
-  return { codeIdx, yearIdx, dayIdx, intensityIdx, nuclearShareIdx };
+  return { codeIdx, entityIdx, yearIdx, dayIdx, intensityIdx, nuclearShareIdx };
 }
 
-function normalizeCountryCode(rawCode: string): string | null {
+function normalizeCountryCode(rawCode: string, rawEntity: string): string | null {
+  if (rawCode === 'OWID_WRL' || (!rawCode && rawEntity === 'WORLD')) return 'DEFAULT';
   if (!rawCode) return null;
-  if (rawCode === 'OWID_WRL') return 'DEFAULT';
   if (rawCode.startsWith('OWID_')) return null;
 
   if (rawCode.length === 3) {

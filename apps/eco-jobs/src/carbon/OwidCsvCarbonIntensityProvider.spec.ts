@@ -27,7 +27,7 @@ describe('OwidCsvCarbonIntensityProvider', () => {
       '"Korea, South",2024,KOR,410.3,31.0',
       'Germany,2024,DEU,350.0,0',
       'Norway,2024,NOR,28.5,',
-      'World,2024,OWID_WRL,440.0,9.0',
+      'World,2024,,440.0,9.0',
       'Europe,2024,OWID_EUR,250.0,22.0',
       'Spain,2025,ESP,,18.0',
       'Spain,2027,ESP,100.0,15.0',
