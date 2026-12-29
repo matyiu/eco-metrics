@@ -35,3 +35,6 @@ Thumbs.db
 
 # Local GeoIP MMDB databases (downloaded separately, never committed)
 *.mmdb
+
+# Local carbon emission factor CSV backups (downloaded separately, never committed)
+apps/eco-jobs/data/*.csv

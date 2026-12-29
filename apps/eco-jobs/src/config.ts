@@ -8,6 +8,8 @@ export interface EcoJobsConfig {
   readonly carbonProvider: string;
   readonly electricityMapsApiKey?: string | undefined;
   readonly electricityMapsBaseUrl: string;
+  readonly carbonCsvPath?: string | undefined;
+  readonly carbonCsvUrl?: string | undefined;
   readonly factorHydrationIntervalSeconds: number;
   readonly factorHydrationTimeoutMs: number;
 }
@@ -23,6 +25,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): EcoJobsConfig 
     carbonProvider: env['CARBON_PROVIDER'] ?? 'static',
     electricityMapsApiKey: env['ELECTRICITY_MAPS_API_KEY']?.trim() || undefined,
     electricityMapsBaseUrl: env['ELECTRICITY_MAPS_BASE_URL'] ?? 'https://api.electricitymap.org',
+    carbonCsvPath: env['CARBON_CSV_PATH']?.trim() || undefined,
+    carbonCsvUrl: env['CARBON_CSV_URL']?.trim() || undefined,
     factorHydrationIntervalSeconds: readPositiveInt(
       env,
       'FACTOR_HYDRATION_INTERVAL_SECONDS',

@@ -13,6 +13,7 @@ import {
   ELECTRICITY_MAPS_SOURCE,
   ElectricityMapsCarbonIntensityProvider,
 } from './carbon/ElectricityMapsCarbonIntensityProvider.js';
+import { OwidCsvCarbonIntensityProvider } from './carbon/OwidCsvCarbonIntensityProvider.js';
 import { StaticCarbonIntensityProvider } from './carbon/StaticCarbonIntensityProvider.js';
 import { createCarbonIntensityProvider } from './carbon/create-carbon-intensity-provider.js';
 
@@ -187,12 +188,15 @@ describe('FactorHydrator', () => {
 });
 
 describe('CarbonIntensityProvider strategy and ElectricityMaps adapter', () => {
-  it('selects static and electricity-maps providers and rejects unknown drivers', () => {
+  it('selects static, electricity-maps, and owid-csv providers and rejects unknown drivers', () => {
     expect(createCarbonIntensityProvider({ driver: 'static' })).toBeInstanceOf(
       StaticCarbonIntensityProvider,
     );
     expect(createCarbonIntensityProvider({ driver: 'electricity-maps' })).toBeInstanceOf(
       ElectricityMapsCarbonIntensityProvider,
+    );
+    expect(createCarbonIntensityProvider({ driver: 'owid-csv' })).toBeInstanceOf(
+      OwidCsvCarbonIntensityProvider,
     );
     expect(() => createCarbonIntensityProvider({ driver: 'unknown' })).toThrow(
       /Unsupported CARBON_PROVIDER/,

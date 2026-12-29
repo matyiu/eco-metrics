@@ -24,6 +24,14 @@ export const STATIC_EMISSION_FACTOR_SOURCE = 'static-seed-ember-owid';
 export const PRINT_CO2E_G_PER_BW_PAGE = 4.5;
 export const PRINT_CO2E_G_PER_COLOR_PAGE = 7.0;
 
+/**
+ * High-level radioactive waste / spent nuclear fuel per kWh of nuclear electricity (mg/kWh).
+ * Mid-point of documented 2.8–3.4 mg/kWh literature estimates.
+ * Applied proportionally to a country's `nuclear_share_elec` percentage; defaults to 0 when
+ * nuclear generation share data is missing or zero.
+ */
+export const NUCLEAR_HLW_MG_PER_KWH = 3.0;
+
 export const STATIC_EMISSION_FACTORS: readonly StaticEmissionFactorEntry[] = [
   { countryCode: 'ES', gCo2ePerKwh: 155, mgRadioactivePerKwh: 0.42 },
   { countryCode: 'FR', gCo2ePerKwh: 56, mgRadioactivePerKwh: 1.48 },
