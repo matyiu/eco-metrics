@@ -310,6 +310,9 @@ importers:
 
   packages/domain:
     dependencies:
+      countries-and-timezones:
+        specifier: ^3.13.0
+        version: 3.13.0
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -1225,6 +1228,10 @@ packages:
   cors@2.8.6:
     resolution: {integrity: sha512-tJtZBBHA6vjIAaF6EnIaq6laBBP9aq/Y3ouVJjEfoHbRBcHBAHYcMh/w8LDrk2PvIMMq8gmopa5D4V8RmbrxGw==}
     engines: {node: '>= 0.10'}
+
+  countries-and-timezones@3.13.0:
+    resolution: {integrity: sha512-UuI5HJQXDCCb0tyKKz6kLmPhQtek9C9Wqemp1IvagIWwqW1pnX6/Miel5JvkJooKtdpTLZD459NKI9g9S5qgeQ==}
+    engines: {node: '>=8.x', npm: '>=5.x'}
 
   csstype@3.2.4:
     resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
@@ -2753,6 +2760,8 @@ snapshots:
     dependencies:
       object-assign: 4.1.1
       vary: 1.1.2
+
+  countries-and-timezones@3.13.0: {}
 
   csstype@3.2.4: {}
 

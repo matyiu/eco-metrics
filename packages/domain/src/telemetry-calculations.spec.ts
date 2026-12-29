@@ -117,6 +117,9 @@ describe('normalizePrinterName', () => {
 describe('resolveCountryFromSignals', () => {
   it('extracts country hints from timezone and locale', () => {
     expect(countryFromTimezone('Europe/Madrid')).toBe('ES');
+    expect(countryFromTimezone('Europe/Moscow')).toBe('RU');
+    expect(countryFromTimezone('America/New_York')).toBe('US');
+    expect(countryFromTimezone('Asia/Tokyo')).toBe('JP');
     expect(countryFromTimezone('Unknown/Zone')).toBeNull();
     expect(countryFromLocale('fr-FR')).toBe('FR');
     expect(countryFromLocale('en')).toBeNull();
