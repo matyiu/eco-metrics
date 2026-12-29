@@ -13,7 +13,7 @@ async function main(): Promise<void> {
     streamKey: config.eventStreamKey,
   });
   const hotStore = new RedisHotStore({ url: config.redisHotStoreUrl });
-  const geoIp = createGeoIpProvider(config.geoIpProvider);
+  const geoIp = createGeoIpProvider(config.geoIpProvider, { dbPath: config.geoIpDbPath });
   const metrics = new TelemetryProcessorMetrics();
 
   const processor = new TelemetryProcessor({
@@ -41,7 +41,7 @@ async function main(): Promise<void> {
   process.on('SIGTERM', () => requestShutdown('SIGTERM'));
 
   console.log(
-    `[telemetry-processor] started (driver=${config.eventStreamDriver}, stream=${config.eventStreamKey}, group=${config.eventStreamGroup}, consumer=${config.eventStreamConsumer}, batchSize=${config.batchSize}, dedupeWindowSeconds=${config.dedupeWindowSeconds})`,
+    `[telemetry-processor] started (driver=${config.eventStreamDriver}, geoIpProvider=${config.geoIpProvider}, stream=${config.eventStreamKey}, group=${config.eventStreamGroup}, consumer=${config.eventStreamConsumer}, batchSize=${config.batchSize}, dedupeWindowSeconds=${config.dedupeWindowSeconds})`,
   );
 
   try {

@@ -390,4 +390,50 @@ describe('TelemetryProcessor', () => {
     expect(batch.devices[0]!.activeSec).toBe(45);
     expect(batch.devices[0]!.afkSec).toBe(15);
   });
+
+  it('falls back to timezone/locale or default country when GeoIpPort returns null', async () => {
+    const eventStream = new InMemoryEventStream([
+      {
+        id: '1-0',
+        payload: makeEvent({
+          device: { id: 'dev-priv', name: 'LT-PAR-0004', user: 'claire' },
+          locationSignals: {
+            publicIp: '192.168.1.50', // private IP -> GeoIP returns null
+            timezone: 'Europe/Paris',
+            locale: 'fr-FR',
+          },
+        }),
+      },
+      {
+        id: '2-0',
+        payload: makeEvent({
+          device: { id: 'dev-miss', name: 'LT-MAD-0005', user: 'luis' },
+          locationSignals: {
+            publicIp: '203.0.113.10', // unknown IP -> GeoIP returns null
+            timezone: null,
+            locale: null,
+          },
+        }),
+      },
+    ]);
+    const hotStore = new InMemoryHotStore();
+    const processor = new TelemetryProcessor({
+      eventStream,
+      hotStore,
+      geoIp: { lookupCountry: vi.fn(async () => null) },
+      metrics: new TelemetryProcessorMetrics(),
+      group: 'telemetry-processors',
+      consumer: 'processor-1',
+      batchSize: 100,
+      dedupeTtlSeconds: 7200,
+    });
+
+    const result = await processor.process();
+    expect(result.processed).toBe(2);
+    expect(result.vpnMismatches).toBe(0);
+
+    const batch = hotStore.appliedBatches[0]!;
+    expect(batch.devices.find((d) => d.deviceId === 'dev-priv')!.byCountry['FR']).toBeDefined();
+    expect(batch.devices.find((d) => d.deviceId === 'dev-miss')!.byCountry['ES']).toBeDefined();
+  });
 });

@@ -225,7 +225,7 @@ eco-metrics/
 ### Key Environment Drivers
 - `EVENT_STREAM_DRIVER=redis-streams`
 - `CARBON_PROVIDER=static` *(optional: `electricity-maps` + `ELECTRICITY_MAPS_API_KEY`)*
-- `GEOIP_PROVIDER=mock`
+- `GEOIP_PROVIDER=mock` *(optional: `maxmind` + `GEOIP_DB_PATH` pointing to a local DB-IP Country Lite or MaxMind GeoLite2 Country `.mmdb` file)*
 - `DEDUPE_WINDOW_SECONDS=300`
 - `CONSOLIDATOR_INTERVAL_SECONDS=900`
 

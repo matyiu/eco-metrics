@@ -6,7 +6,8 @@
   "dependencies": {
     "@eco-metrics/domain": "workspace:*",
     "@eco-metrics/event-stream": "workspace:*",
-    "ioredis": "^6.2.0"
+    "ioredis": "^6.2.0",
+    "mmdb-lib": "^3.0.5"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
