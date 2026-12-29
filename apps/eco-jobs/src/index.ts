@@ -27,6 +27,8 @@ async function main(): Promise<void> {
     driver: config.carbonProvider,
     electricityMapsApiKey: config.electricityMapsApiKey,
     electricityMapsBaseUrl: config.electricityMapsBaseUrl,
+    carbonCsvPath: config.carbonCsvPath,
+    carbonCsvUrl: config.carbonCsvUrl,
     timeoutMs: config.factorHydrationTimeoutMs,
   });
 

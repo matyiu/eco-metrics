@@ -5,6 +5,7 @@
   "type": "module",
   "dependencies": {
     "@eco-metrics/domain": "workspace:*",
+    "i18n-iso-countries": "^7.14.0",
     "ioredis": "^6.2.0",
     "mongodb": "^8.0.0"
   },

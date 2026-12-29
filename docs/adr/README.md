@@ -14,3 +14,4 @@
 | [ADR-10](ADR-10-unified-binary-vanilla-wails-ui.md) | Unified agent binary and vanilla Wails UI | Accepted | Linux Agent |
 | [ADR-11](ADR-11-android-mobile-agent-rejected.md) | Android mobile telemetry agent | Rejected | Scope / Mobile |
 | [ADR-12](ADR-12-offline-geoip-mmdb.md) | Offline MMDB geolocation for `GeoIpPort` | Accepted | Backend / Privacy |
+| [ADR-13](ADR-13-carbon-emission-factor-source.md) | Carbon emission factor source (OWID/Ember CSV) | Accepted | Backend / Data |

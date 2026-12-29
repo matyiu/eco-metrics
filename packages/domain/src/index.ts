@@ -62,6 +62,7 @@ export type {
 } from './ports/primary-db.port.js';
 
 export {
+  NUCLEAR_HLW_MG_PER_KWH,
   PRINT_CO2E_G_PER_BW_PAGE,
   PRINT_CO2E_G_PER_COLOR_PAGE,
   STATIC_EMISSION_FACTORS,
