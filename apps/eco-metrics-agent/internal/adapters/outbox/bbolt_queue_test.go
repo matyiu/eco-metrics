@@ -140,3 +140,76 @@ func TestBoltOutboxQueue_EvictsOldestOnCapacityOverflow(t *testing.T) {
 		t.Fatalf("expected watermark '108' preserved, got %q", watermark)
 	}
 }
+
+func TestBoltOutboxQueue_CUPSStateAndAtomicAppend(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "outbox.db")
+	q, err := OpenBoltOutboxQueue(dbPath, DefaultMaxOutboxCapacity)
+	if err != nil {
+		t.Fatalf("open outbox: %v", err)
+	}
+
+	// Brand-new DB must report BaselineSeeded == false.
+	st, err := q.CUPSState()
+	if err != nil {
+		t.Fatalf("initial CUPSState: %v", err)
+	}
+	if st.BaselineSeeded || len(st.AckedJobIDs) != 0 || st.LastJobID != "" {
+		t.Fatalf("expected empty unseeded CUPSState, got %+v", st)
+	}
+
+	// Seed baseline with zero jobs: must persist BaselineSeeded == true without enqueueing an event.
+	if err := q.SaveCUPSState(CUPSState{BaselineSeeded: true, AckedJobIDs: []string{}}); err != nil {
+		t.Fatalf("save empty baseline: %v", err)
+	}
+	stats, err := q.Stats()
+	if err != nil || stats.PendingCount != 0 {
+		t.Fatalf("expected 0 pending after SaveCUPSState, got %+v err=%v", stats, err)
+	}
+
+	// Atomic append with acked IDs.
+	ev := sampleEvent(1)
+	if err := q.AppendWithCUPSState(ev, CUPSState{
+		BaselineSeeded: true,
+		AckedJobIDs:    []string{"2", "5"},
+		LastJobID:      "5",
+	}); err != nil {
+		t.Fatalf("AppendWithCUPSState: %v", err)
+	}
+	if err := q.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	q2, err := OpenBoltOutboxQueue(dbPath, DefaultMaxOutboxCapacity)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer func() { _ = q2.Close() }()
+
+	st2, err := q2.CUPSState()
+	if err != nil {
+		t.Fatalf("CUPSState after reopen: %v", err)
+	}
+	if !st2.BaselineSeeded || st2.LastJobID != "5" || len(st2.AckedJobIDs) != 2 || st2.AckedJobIDs[0] != "2" || st2.AckedJobIDs[1] != "5" {
+		t.Fatalf("unexpected reopened CUPSState: %+v", st2)
+	}
+}
+
+func TestBoltOutboxQueue_LegacyWatermarkTreatedAsSeeded(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "outbox.db")
+	q, err := OpenBoltOutboxQueue(dbPath, DefaultMaxOutboxCapacity)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer func() { _ = q.Close() }()
+
+	if err := q.Append(sampleEvent(1), "42"); err != nil {
+		t.Fatalf("legacy append: %v", err)
+	}
+	st, err := q.CUPSState()
+	if err != nil {
+		t.Fatalf("CUPSState: %v", err)
+	}
+	if !st.BaselineSeeded || st.LastJobID != "42" || len(st.AckedJobIDs) != 0 {
+		t.Fatalf("expected legacy watermark treated as seeded, got %+v", st)
+	}
+}

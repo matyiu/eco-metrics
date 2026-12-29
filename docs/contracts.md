@@ -77,7 +77,7 @@ Endpoint: `POST /v1/telemetry/events` (`IngestionGateway`)
 | `hardware.cpu.model` | `/proc/cpuinfo` | Probed once at startup. |
 | `hardware.cpu.powerWatts` | `CpuSensor` (RAPL / `amd_energy`) | `{ min, avg, max }` across valid ticks (`0 <= min <= avg <= max`); backend integrates energy from `avg` (`Wh = avg * intervalSeconds / 3600`). Emits `null` (never `0.0`) when unreadable; backend applies `DEFAULT_CPU_AVG_WATTS` (`20 W`). |
 | `hardware.displays[]` | `DisplaySensor` (DRM EDID/DPMS) | Majority-state DPMS rule: `powerWatts: null` when `On` ≥ 50% of ticks (backend estimates via [product.md](product.md#conversion-baselines--fallbacks)), `0.0` otherwise (preserved via `??`). |
-| `printing[]` | `PrintSensor` (CUPS IPP) | Completed job deltas (`job-id > cups_last_job_id`); omits `job-name`. **TODO (production):** virtual/PDF printers are intentionally not filtered in local demo mode. |
+| `printing[]` | `PrintSensor` (CUPS IPP) | Terminal job deltas (`completed`, `canceled`, and `aborted` with `pages > 0`) not yet in `cups_acked_job_ids`; deduplicated per window and acknowledged atomically on `outbox.Append`; omits `job-name`. **TODO (production):** virtual/PDF printers are intentionally not filtered in local demo mode. |
 
 ---
 
@@ -121,7 +121,9 @@ Per [ADR-08](adr/ADR-08-local-outbox-bbolt-persistence.md), `outbox.db` holds tw
 | Bucket | Key | Value | Bounds / Behavior |
 | :--- | :--- | :--- | :--- |
 | `outbox` | 8-byte big-endian `uint64` (`NextSequence()`) | Raw `TelemetryEvent` v1.0 JSON | `append()` evicts `Cursor().First()` if `KeyN > 2016` (7-day FIFO cap) in the same atomic transaction. |
-| `meta` | `"cups_last_job_id"` | UTF-8 string (e.g., `"42"`) | Prevents double-counting completed print jobs across restarts. |
+| `meta` | `"cups_last_job_id"` | UTF-8 string (e.g., `"42"`) | Highest numeric CUPS job ID acknowledged (kept for inspection and legacy upgrade compatibility). |
+| `meta` | `"cups_acked_job_ids"` | JSON string array (e.g., `["41","42"]`) | Set of acknowledged CUPS terminal job IDs retained by CUPS (`which-jobs=completed`), pruned as CUPS evicts old jobs. Handles out-of-order completion without dropping jobs. |
+| `meta` | `"cups_baseline_seeded"` | `"1"` | Set once cold-start CUPS baseline seeding succeeds so empty queues are distinguished from never-seeded installs. |
 
 ---
 

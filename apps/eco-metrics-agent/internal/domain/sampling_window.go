@@ -45,6 +45,7 @@ type SamplingWindow struct {
 
 	displays     map[displayKey]*displayAccumulator
 	printTotals  map[string]*printAccumulator
+	seenJobIDs   map[string]struct{}
 	maxCUPSJobID string
 	maxCUPSNum   int64
 	hasCUPSNum   bool
@@ -67,6 +68,7 @@ func NewSamplingWindow(intervalSeconds, ticksPerWindow int) *SamplingWindow {
 		ticksPerWindow:  ticksPerWindow,
 		displays:        make(map[displayKey]*displayAccumulator),
 		printTotals:     make(map[string]*printAccumulator),
+		seenJobIDs:      make(map[string]struct{}),
 	}
 }
 
@@ -128,6 +130,13 @@ func (w *SamplingWindow) AddTick(r TickReading) {
 		if name == "" {
 			continue
 		}
+		jobID := strings.TrimSpace(p.JobID)
+		if jobID != "" {
+			if _, seen := w.seenJobIDs[jobID]; seen {
+				continue
+			}
+			w.seenJobIDs[jobID] = struct{}{}
+		}
 		color := p.ColorPages
 		bw := p.BWPages
 		if color < 0 {
@@ -144,7 +153,7 @@ func (w *SamplingWindow) AddTick(r TickReading) {
 		acc.colorPages += color
 		acc.bwPages += bw
 
-		w.recordJobID(p.JobID)
+		w.recordJobID(jobID)
 	}
 
 	if user := strings.TrimSpace(r.ActiveUser); user != "" {
@@ -307,6 +316,27 @@ func (w *SamplingWindow) freezePrinting() []PrintingEntry {
 		return out[i].PrinterName < out[j].PrinterName
 	})
 	return out
+}
+
+// ReadCUPSJobIDs returns the sorted list of distinct CUPS job IDs accumulated
+// (read, not yet acknowledged) in this window.
+func (w *SamplingWindow) ReadCUPSJobIDs() []string {
+	if len(w.seenJobIDs) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(w.seenJobIDs))
+	for id := range w.seenJobIDs {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool {
+		ni, erri := strconv.ParseInt(ids[i], 10, 64)
+		nj, errj := strconv.ParseInt(ids[j], 10, 64)
+		if erri == nil && errj == nil {
+			return ni < nj
+		}
+		return ids[i] < ids[j]
+	})
+	return ids
 }
 
 // String formats compact debug info without leaking sensitive data.
