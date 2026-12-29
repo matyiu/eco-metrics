@@ -13,3 +13,4 @@
 | [ADR-09](ADR-09-tray-gui-stack-local-ipc.md) | Lightweight tray/GUI stack and local IPC (HTTP/UDS + Go/Wails) | Superseded by [ADR-10](ADR-10-unified-binary-vanilla-wails-ui.md) | Linux Agent |
 | [ADR-10](ADR-10-unified-binary-vanilla-wails-ui.md) | Unified agent binary and vanilla Wails UI | Accepted | Linux Agent |
 | [ADR-11](ADR-11-android-mobile-agent-rejected.md) | Android mobile telemetry agent | Rejected | Scope / Mobile |
+| [ADR-12](ADR-12-offline-geoip-mmdb.md) | Offline MMDB geolocation for `GeoIpPort` | Accepted | Backend / Privacy |

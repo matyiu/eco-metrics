@@ -1,3 +1,4 @@
+import { getTimezone } from 'countries-and-timezones';
 import type { LocationSignals, TelemetryEvent } from './telemetry-event.js';
 
 /** Default tenant country code used when no location signal can be resolved. */
@@ -25,31 +26,6 @@ const DISPLAY_WATTS_BY_INCHES: readonly { readonly inches: number; readonly watt
   { inches: 27, watts: 24 },
   { inches: 42.5, watts: 75 },
 ];
-
-/**
- * Common IANA timezone -> ISO 3166-1 alpha-2 country code mapping
- * for anti-VPN detection (Phase 1).
- */
-const TIMEZONE_TO_COUNTRY: Readonly<Record<string, string>> = {
-  'Europe/Madrid': 'ES',
-  'Atlantic/Canary': 'ES',
-  'Europe/Paris': 'FR',
-  'Europe/Berlin': 'DE',
-  'Europe/Warsaw': 'PL',
-  'Europe/London': 'GB',
-  'Europe/Lisbon': 'PT',
-  'Europe/Rome': 'IT',
-  'Europe/Amsterdam': 'NL',
-  'Europe/Brussels': 'BE',
-  'Europe/Vienna': 'AT',
-  'Europe/Zurich': 'CH',
-  'Europe/Dublin': 'IE',
-  'Europe/Stockholm': 'SE',
-  'Europe/Oslo': 'NO',
-  'Europe/Copenhagen': 'DK',
-  'Europe/Helsinki': 'FI',
-  'Europe/Prague': 'CZ',
-};
 
 export interface ComputedEnergyDelta {
   readonly activeSec: number;
@@ -124,11 +100,14 @@ export function normalizePrinterName(printerName: string): string {
 }
 
 /**
- * Extracts an ISO 3166-1 alpha-2 country code hint from an IANA timezone string.
+ * Extracts an ISO 3166-1 alpha-2 country code hint from an IANA timezone string
+ * using the full IANA tzdb dataset (`countries-and-timezones`).
  */
 export function countryFromTimezone(timezone: string | null | undefined): string | null {
   if (!timezone) return null;
-  return TIMEZONE_TO_COUNTRY[timezone.trim()] ?? null;
+  const entry = getTimezone(timezone.trim());
+  const code = entry?.countries?.[0];
+  return code ? code.toUpperCase() : null;
 }
 
 /**

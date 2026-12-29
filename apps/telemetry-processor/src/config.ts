@@ -7,6 +7,7 @@ export interface TelemetryProcessorConfig {
   readonly eventStreamGroup: string;
   readonly eventStreamConsumer: string;
   readonly geoIpProvider: string;
+  readonly geoIpDbPath: string | undefined;
   readonly batchSize: number;
   readonly blockMs: number;
   readonly dedupeWindowSeconds: number;
@@ -22,6 +23,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): TelemetryProce
     eventStreamGroup: env['EVENT_STREAM_GROUP'] ?? 'telemetry-processors',
     eventStreamConsumer: env['EVENT_STREAM_CONSUMER'] ?? 'processor-1',
     geoIpProvider: env['GEOIP_PROVIDER'] ?? 'mock',
+    geoIpDbPath: env['GEOIP_DB_PATH']?.trim() || undefined,
     batchSize: readPositiveInt(env, 'TELEMETRY_BATCH_SIZE', 100),
     blockMs: readPositiveInt(env, 'TELEMETRY_BLOCK_MS', 2000),
     dedupeWindowSeconds: readPositiveInt(
