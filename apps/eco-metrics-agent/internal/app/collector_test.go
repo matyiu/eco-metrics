@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -331,5 +332,234 @@ func TestCollector_PreservesFrozenOutboxAcrossLifecycleTransitions(t *testing.T)
 	}
 	if ob.count() != 1 {
 		t.Fatalf("expected frozen event preserved and all partial windows discarded, got %d events", ob.count())
+	}
+}
+
+type statefulOutbox struct {
+	mu        sync.Mutex
+	events    []domain.TelemetryEvent
+	cupsState outbox.CUPSState
+	appendErr error
+}
+
+func (s *statefulOutbox) Append(event domain.TelemetryEvent, cupsWatermark string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.appendErr != nil {
+		return s.appendErr
+	}
+	s.events = append(s.events, event)
+	if cupsWatermark != "" {
+		s.cupsState.LastJobID = cupsWatermark
+	}
+	return nil
+}
+
+func (s *statefulOutbox) Stats() (outbox.OutboxStats, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.events) == 0 {
+		return outbox.OutboxStats{}, nil
+	}
+	ts := s.events[0].EventTime
+	return outbox.OutboxStats{PendingCount: len(s.events), OldestPendingAt: &ts}, nil
+}
+
+func (s *statefulOutbox) LastCUPSJobID() (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cupsState.LastJobID, nil
+}
+
+func (s *statefulOutbox) CUPSState() (outbox.CUPSState, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cp := s.cupsState
+	if s.cupsState.AckedJobIDs != nil {
+		cp.AckedJobIDs = append([]string(nil), s.cupsState.AckedJobIDs...)
+	}
+	return cp, nil
+}
+
+func (s *statefulOutbox) SaveCUPSState(st outbox.CUPSState) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cupsState = st
+	if st.AckedJobIDs != nil {
+		s.cupsState.AckedJobIDs = append([]string(nil), st.AckedJobIDs...)
+	}
+	return nil
+}
+
+func (s *statefulOutbox) AppendWithCUPSState(event domain.TelemetryEvent, st outbox.CUPSState) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.appendErr != nil {
+		return s.appendErr
+	}
+	s.events = append(s.events, event)
+	s.cupsState = st
+	if st.AckedJobIDs != nil {
+		s.cupsState.AckedJobIDs = append([]string(nil), st.AckedJobIDs...)
+	}
+	return nil
+}
+
+type statefulPrintSuite struct {
+	mu       sync.Mutex
+	health   domain.SensorHealth
+	jobs     []domain.PrintDelta
+	allIDs   []string
+}
+
+func (p *statefulPrintSuite) Sample(_ context.Context, _ int, _ string) domain.TickReading {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return domain.TickReading{
+		ActiveUser:   "tester",
+		SensorHealth: map[string]domain.SensorHealth{"PRINT_CUPS": p.health},
+	}
+}
+
+func (p *statefulPrintSuite) PrintBaseline(_ context.Context) ([]string, domain.SensorHealth) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.health.Status != domain.SensorStatusOK {
+		return nil, p.health
+	}
+	return append([]string(nil), p.allIDs...), p.health
+}
+
+func (p *statefulPrintSuite) SampleWithAcked(
+	_ context.Context,
+	_ int,
+	acked map[string]struct{},
+	_ string,
+) (domain.TickReading, []string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.health.Status != domain.SensorStatusOK {
+		return domain.TickReading{
+			ActiveUser:   "tester",
+			SensorHealth: map[string]domain.SensorHealth{"PRINT_CUPS": p.health},
+		}, nil
+	}
+	var deltas []domain.PrintDelta
+	for _, j := range p.jobs {
+		if _, seen := acked[j.JobID]; !seen {
+			deltas = append(deltas, j)
+		}
+	}
+	return domain.TickReading{
+		ActiveUser:   "tester",
+		PrintDeltas:  deltas,
+		SensorHealth: map[string]domain.SensorHealth{"PRINT_CUPS": p.health},
+	}, append([]string(nil), p.allIDs...)
+}
+
+func TestCollector_ColdStartSeedsBaselineAndRetriesWhenCUPSUnavailable(t *testing.T) {
+	ob := &statefulOutbox{}
+	suite := &statefulPrintSuite{
+		health: domain.SensorHealth{Status: domain.SensorStatusUnavailable, Reason: "cups down"},
+		allIDs: []string{"2", "3", "4", "5"},
+		jobs: []domain.PrintDelta{
+			{PrinterName: "PDF", ColorPages: 2, JobID: "2"},
+			{PrinterName: "PDF", BWPages: 2, JobID: "4"},
+		},
+	}
+	col := NewCollector(CollectorOptions{
+		Sensors:        suite,
+		Outbox:         ob,
+		ConfigFn:       func() domain.AgentConfig { return domain.AgentConfig{ClientID: "demo", AFKThresholdSec: 300} },
+		TickInterval:   10 * time.Millisecond,
+		WindowInterval: 30 * time.Millisecond, // 3 ticks
+	})
+	col.loadCUPSState()
+	ctx := context.Background()
+
+	// CUPS unavailable on tick 1 -> must NOT seed or emit historical jobs.
+	col.handleTick(ctx)
+	if col.cupsBaselineSet {
+		t.Fatal("expected baseline to remain unseeded while CUPS is unavailable")
+	}
+
+	// CUPS comes back online on tick 2 -> seeds baseline [2,3,4,5] without emitting historical pages.
+	suite.mu.Lock()
+	suite.health = domain.SensorHealth{Status: domain.SensorStatusOK}
+	suite.mu.Unlock()
+	col.handleTick(ctx)
+	col.handleTick(ctx)
+
+	if len(ob.events) != 1 {
+		t.Fatalf("expected 1 frozen event, got %d", len(ob.events))
+	}
+	if len(ob.events[0].Printing) != 0 {
+		t.Fatalf("expected 0 historical pages imported on cold start, got %+v", ob.events[0].Printing)
+	}
+	if !ob.cupsState.BaselineSeeded || ob.cupsState.LastJobID != "5" {
+		t.Fatalf("expected seeded baseline LastJobID=5, got %+v", ob.cupsState)
+	}
+}
+
+func TestCollector_DeduplicatesAcrossTicksHandlesOutOfOrderAndAppendFailure(t *testing.T) {
+	ob := &statefulOutbox{
+		cupsState: outbox.CUPSState{BaselineSeeded: true, AckedJobIDs: []string{"9"}, LastJobID: "9"},
+	}
+	suite := &statefulPrintSuite{
+		health: domain.SensorHealth{Status: domain.SensorStatusOK},
+		allIDs: []string{"9", "11"},
+		jobs: []domain.PrintDelta{
+			{PrinterName: "Fast-Laser", BWPages: 1, JobID: "11"},
+		},
+	}
+	col := NewCollector(CollectorOptions{
+		Sensors:        suite,
+		Outbox:         ob,
+		ConfigFn:       func() domain.AgentConfig { return domain.AgentConfig{ClientID: "demo", AFKThresholdSec: 300} },
+		TickInterval:   10 * time.Millisecond,
+		WindowInterval: 30 * time.Millisecond, // 3 ticks per window
+	})
+	col.loadCUPSState()
+	ctx := context.Background()
+
+	// Window 1: Append fails -> job 11 must NOT be acknowledged.
+	ob.appendErr = errors.New("disk full")
+	col.handleTick(ctx)
+	col.handleTick(ctx)
+	col.handleTick(ctx)
+	if len(ob.events) != 0 {
+		t.Fatalf("expected 0 persisted events on append failure, got %d", len(ob.events))
+	}
+	if _, acked := col.cupsAckedJobIDs["11"]; acked {
+		t.Fatal("job 11 must not be acked after append failure")
+	}
+
+	// Window 2: Append succeeds -> job 11 counted EXACTLY ONCE across all 3 ticks.
+	ob.appendErr = nil
+	col.handleTick(ctx)
+	col.handleTick(ctx)
+	col.handleTick(ctx)
+	if len(ob.events) != 1 || len(ob.events[0].Printing) != 1 || ob.events[0].Printing[0].BWPages != 1 {
+		t.Fatalf("expected job 11 counted once (1 bw), got %+v", ob.events)
+	}
+
+	// Window 3: Out-of-order job 10 finishes after job 11 was already acked -> MUST be counted once!
+	suite.mu.Lock()
+	suite.allIDs = []string{"9", "10", "11"}
+	suite.jobs = append(suite.jobs, domain.PrintDelta{PrinterName: "Slow-Plotter", ColorPages: 4, JobID: "10"})
+	suite.mu.Unlock()
+	col.handleTick(ctx)
+	col.handleTick(ctx)
+	col.handleTick(ctx)
+	if len(ob.events) != 2 || len(ob.events[1].Printing) != 1 || ob.events[1].Printing[0].PrinterName != "Slow-Plotter" || ob.events[1].Printing[0].ColorPages != 4 {
+		t.Fatalf("expected only out-of-order job 10 (4 color), got %+v", ob.events)
+	}
+
+	// Window 4: All jobs acked -> printing must be empty.
+	col.handleTick(ctx)
+	col.handleTick(ctx)
+	col.handleTick(ctx)
+	if len(ob.events) != 3 || len(ob.events[2].Printing) != 0 {
+		t.Fatalf("expected empty printing in window 4, got %+v", ob.events)
 	}
 }

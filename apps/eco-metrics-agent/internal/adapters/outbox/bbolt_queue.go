@@ -18,16 +18,27 @@ const (
 	// DefaultMaxOutboxCapacity caps the FIFO queue at 7 days of 5-minute windows (288 * 7).
 	DefaultMaxOutboxCapacity = 2016
 
-	outboxBucketName = "outbox"
-	metaBucketName   = "meta"
-	cupsLastJobIDKey = "cups_last_job_id"
+	outboxBucketName        = "outbox"
+	metaBucketName          = "meta"
+	cupsLastJobIDKey        = "cups_last_job_id"
+	cupsAckedJobIDsKey      = "cups_acked_job_ids"
+	cupsBaselineSeededKey   = "cups_baseline_seeded"
 )
 
 var (
-	outboxBucket = []byte(outboxBucketName)
-	metaBucket   = []byte(metaBucketName)
-	cupsMetaKey  = []byte(cupsLastJobIDKey)
+	outboxBucket          = []byte(outboxBucketName)
+	metaBucket            = []byte(metaBucketName)
+	cupsMetaKey           = []byte(cupsLastJobIDKey)
+	cupsAckedMetaKey      = []byte(cupsAckedJobIDsKey)
+	cupsBaselineSeededKeyB = []byte(cupsBaselineSeededKey)
 )
+
+// CUPSState holds durable CUPS deduplication state persisted atomically in the meta bucket.
+type CUPSState struct {
+	BaselineSeeded bool
+	AckedJobIDs    []string
+	LastJobID      string
+}
 
 // OutboxStats summarizes current queue depth and oldest pending event timestamp for UC-06.
 type OutboxStats struct {
@@ -201,6 +212,98 @@ func (q *BoltOutboxQueue) LastCUPSJobID() (string, error) {
 		return nil
 	})
 	return val, err
+}
+
+// CUPSState returns the durable CUPS baseline flag, acked job-ID set, and legacy max job-ID.
+// For backward compatibility, a DB that already has cups_last_job_id (without cups_baseline_seeded)
+// is treated as seeded so upgrades never replay historical jobs.
+func (q *BoltOutboxQueue) CUPSState() (CUPSState, error) {
+	var state CUPSState
+	err := q.db.View(func(tx *bbolt.Tx) error {
+		mb := tx.Bucket(metaBucket)
+		if raw := mb.Get(cupsMetaKey); raw != nil {
+			state.LastJobID = string(raw)
+		}
+		if raw := mb.Get(cupsBaselineSeededKeyB); raw != nil && string(raw) == "1" {
+			state.BaselineSeeded = true
+		} else if state.LastJobID != "" {
+			state.BaselineSeeded = true
+		}
+		if raw := mb.Get(cupsAckedMetaKey); len(raw) > 0 {
+			if err := json.Unmarshal(raw, &state.AckedJobIDs); err != nil {
+				return fmt.Errorf("unmarshal cups acked job ids: %w", err)
+			}
+		}
+		return nil
+	})
+	return state, err
+}
+
+// SaveCUPSState persists the durable CUPS deduplication state without enqueueing an event.
+func (q *BoltOutboxQueue) SaveCUPSState(state CUPSState) error {
+	return q.db.Update(func(tx *bbolt.Tx) error {
+		return putCUPSState(tx.Bucket(metaBucket), state)
+	})
+}
+
+// AppendWithCUPSState durably stores a frozen TelemetryEvent and atomically commits the
+// updated CUPS deduplication state in the same bbolt transaction.
+func (q *BoltOutboxQueue) AppendWithCUPSState(event domain.TelemetryEvent, state CUPSState) error {
+	payload, err := json.Marshal(event)
+	if err != nil {
+		return fmt.Errorf("marshal telemetry event: %w", err)
+	}
+
+	return q.db.Update(func(tx *bbolt.Tx) error {
+		b := tx.Bucket(outboxBucket)
+		seq, err := b.NextSequence()
+		if err != nil {
+			return fmt.Errorf("next outbox sequence: %w", err)
+		}
+
+		var key [8]byte
+		binary.BigEndian.PutUint64(key[:], seq)
+		if err := b.Put(key[:], payload); err != nil {
+			return fmt.Errorf("put outbox event: %w", err)
+		}
+
+		for excess := b.Stats().KeyN + 1 - q.maxCapacity; excess > 0; excess-- {
+			k, _ := b.Cursor().First()
+			if k == nil {
+				break
+			}
+			if err := b.Delete(k); err != nil {
+				return fmt.Errorf("evict oldest outbox event: %w", err)
+			}
+		}
+
+		return putCUPSState(tx.Bucket(metaBucket), state)
+	})
+}
+
+func putCUPSState(mb *bbolt.Bucket, state CUPSState) error {
+	if state.BaselineSeeded {
+		if err := mb.Put(cupsBaselineSeededKeyB, []byte("1")); err != nil {
+			return fmt.Errorf("update cups baseline seeded flag: %w", err)
+		}
+	}
+	if state.LastJobID != "" {
+		if err := mb.Put(cupsMetaKey, []byte(state.LastJobID)); err != nil {
+			return fmt.Errorf("update cups watermark: %w", err)
+		}
+	}
+	ids := state.AckedJobIDs
+	if ids == nil {
+		ids = []string{}
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return fmt.Errorf("marshal cups acked job ids: %w", err)
+	}
+	if err := mb.Put(cupsAckedMetaKey, raw); err != nil {
+		return fmt.Errorf("update cups acked job ids: %w", err)
+	}
+	return nil
 }
 
 // Close flushes and closes the bbolt database cleanly.

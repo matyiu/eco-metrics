@@ -151,3 +151,59 @@ func TestSamplingWindow_PrintDeltasAndCUPSWatermark(t *testing.T) {
 		t.Fatalf("unexpected PDF entry: %+v", event.Printing[1])
 	}
 }
+
+func TestSamplingWindow_DeduplicatesRepeatedCUPSJobIDsAcrossTicks(t *testing.T) {
+	// Reproduces the real jeff-arch bug: 60 ticks in a 5m window all returning jobs 2..5.
+	w := NewSamplingWindow(300, 60)
+	jobs := []PrintDelta{
+		{PrinterName: "PDF", ColorPages: 2, JobID: "2"},
+		{PrinterName: "PDF", ColorPages: 2, JobID: "3"},
+		{PrinterName: "PDF", BWPages: 2, JobID: "4"},
+		{PrinterName: "PDF", ColorPages: 1, JobID: "5"},
+	}
+	for range 60 {
+		w.AddTick(TickReading{PrintDeltas: jobs})
+	}
+
+	readIDs := w.ReadCUPSJobIDs()
+	event, watermark := w.Freeze(time.Now().UTC(), AgentConfig{ClientID: "c"}, DeviceIdentity{DeviceID: "d", Hostname: "h"}, HardwareProfile{})
+	if watermark != "5" {
+		t.Fatalf("expected watermark '5', got %q", watermark)
+	}
+	if len(readIDs) != 4 || readIDs[0] != "2" || readIDs[3] != "5" {
+		t.Fatalf("expected readIDs [2 3 4 5], got %+v", readIDs)
+	}
+	if len(event.Printing) != 1 || event.Printing[0].ColorPages != 5 || event.Printing[0].BWPages != 2 {
+		t.Fatalf("expected exact PDF totals (5 color, 2 bw), got %+v", event.Printing)
+	}
+}
+
+func TestSamplingWindow_DeduplicatesSameJobIDWithinSingleTick(t *testing.T) {
+	w := NewSamplingWindow(300, 1)
+	w.AddTick(TickReading{
+		PrintDeltas: []PrintDelta{
+			{PrinterName: "PDF", ColorPages: 3, JobID: " 99 "},
+			{PrinterName: "PDF", ColorPages: 3, JobID: "99"},
+		},
+	})
+	event, watermark := w.Freeze(time.Now().UTC(), AgentConfig{ClientID: "c"}, DeviceIdentity{DeviceID: "d", Hostname: "h"}, HardwareProfile{})
+	if watermark != "99" {
+		t.Fatalf("expected watermark '99', got %q", watermark)
+	}
+	if len(event.Printing) != 1 || event.Printing[0].ColorPages != 3 {
+		t.Fatalf("expected duplicate in same tick counted once (3 color), got %+v", event.Printing)
+	}
+}
+
+func TestSamplingWindow_AllowsEmptyJobIDAccumulation(t *testing.T) {
+	w := NewSamplingWindow(300, 2)
+	w.AddTick(TickReading{PrintDeltas: []PrintDelta{{PrinterName: "PDF", BWPages: 2}}})
+	w.AddTick(TickReading{PrintDeltas: []PrintDelta{{PrinterName: "PDF", BWPages: 4}}})
+	event, watermark := w.Freeze(time.Now().UTC(), AgentConfig{ClientID: "c"}, DeviceIdentity{DeviceID: "d", Hostname: "h"}, HardwareProfile{})
+	if watermark != "" {
+		t.Fatalf("expected empty watermark, got %q", watermark)
+	}
+	if len(event.Printing) != 1 || event.Printing[0].BWPages != 6 {
+		t.Fatalf("expected empty JobID entries to accumulate (6 bw), got %+v", event.Printing)
+	}
+}

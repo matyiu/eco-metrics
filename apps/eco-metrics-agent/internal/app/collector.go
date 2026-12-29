@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"maps"
 	"math"
+	"sort"
+	"strconv"
 	"time"
 
 	"github.com/matyiu/eco-metrics/apps/eco-metrics-agent/internal/adapters/outbox"
@@ -25,6 +27,20 @@ type OutboxQueue interface {
 	Append(event domain.TelemetryEvent, cupsWatermark string) error
 	Stats() (outbox.OutboxStats, error)
 	LastCUPSJobID() (string, error)
+}
+
+type cupsStateStore interface {
+	CUPSState() (outbox.CUPSState, error)
+	SaveCUPSState(state outbox.CUPSState) error
+	AppendWithCUPSState(event domain.TelemetryEvent, state outbox.CUPSState) error
+}
+
+type printBaselineSeeder interface {
+	PrintBaseline(ctx context.Context) ([]string, domain.SensorHealth)
+}
+
+type ackedPrintSampler interface {
+	SampleWithAcked(ctx context.Context, afkThresholdSec int, acked map[string]struct{}, legacyWatermark string) (domain.TickReading, []string)
 }
 
 // CollectorOptions configures a Collector CSP loop.
@@ -70,11 +86,16 @@ type Collector struct {
 	now               func() time.Time
 	logger            *slog.Logger
 
-	state         domain.AgentLifecycleState
-	window        *domain.SamplingWindow
-	lastTickWall  time.Time
-	sensorHealth  map[string]domain.SensorHealth
-	lastCUPSJobID string
+	state             domain.AgentLifecycleState
+	window            *domain.SamplingWindow
+	lastTickWall      time.Time
+	sensorHealth      map[string]domain.SensorHealth
+	lastCUPSJobID     string
+	cupsBaselineSet   bool
+	cupsAckedJobIDs   map[string]struct{}
+	cupsPresentJobIDs []string
+	cupsSawPresent    bool
+	legacyWatermark   string
 }
 
 // NewCollector constructs a Collector starting in RUNNING state with a clean SamplingWindow.
@@ -133,8 +154,9 @@ func NewCollector(opts CollectorOptions) *Collector {
 		sessionActivityFn: opts.SessionActivityFn,
 		now:               nowFn,
 		logger:            logger,
-		state:             domain.StateRunning,
-		sensorHealth:      make(map[string]domain.SensorHealth),
+		state:           domain.StateRunning,
+		sensorHealth:    make(map[string]domain.SensorHealth),
+		cupsAckedJobIDs: make(map[string]struct{}),
 	}
 	c.window = c.newWindow()
 	return c
@@ -142,12 +164,9 @@ func NewCollector(opts CollectorOptions) *Collector {
 
 // Run executes the single-owner CSP loop until SignalStop is received or ctx is canceled.
 func (c *Collector) Run(ctx context.Context) error {
-	if c.outbox != nil {
-		if watermark, err := c.outbox.LastCUPSJobID(); err != nil {
-			c.logger.Warn("could not read initial CUPS watermark from outbox", "error", err)
-		} else {
-			c.lastCUPSJobID = watermark
-		}
+	c.loadCUPSState()
+	if !c.cupsBaselineSet {
+		c.seedCUPSBaseline(ctx)
 	}
 
 	ticker := time.NewTicker(c.tickInterval)
@@ -245,8 +264,26 @@ func (c *Collector) handleTick(ctx context.Context) {
 		cfg = c.configFn()
 	}
 
+	if !c.cupsBaselineSet {
+		c.seedCUPSBaseline(ctx)
+	}
+
 	sampleCtx, cancel := context.WithTimeout(ctx, c.sampleTimeout)
-	reading := c.sensors.Sample(sampleCtx, cfg.AFKThresholdSec, c.lastCUPSJobID)
+	var reading domain.TickReading
+	if !c.cupsBaselineSet {
+		// Wait until baseline seeding succeeds so historical jobs are never imported.
+		reading = c.sensors.Sample(sampleCtx, cfg.AFKThresholdSec, c.lastCUPSJobID)
+		reading.PrintDeltas = nil
+	} else if sampler, ok := c.sensors.(ackedPrintSampler); ok {
+		var present []string
+		reading, present = sampler.SampleWithAcked(sampleCtx, cfg.AFKThresholdSec, c.cupsAckedJobIDs, c.legacyWatermark)
+		if health, ok := reading.SensorHealth["PRINT_CUPS"]; ok && health.Status == domain.SensorStatusOK {
+			c.cupsPresentJobIDs = present
+			c.cupsSawPresent = true
+		}
+	} else {
+		reading = c.sensors.Sample(sampleCtx, cfg.AFKThresholdSec, c.lastCUPSJobID)
+	}
 	cancel()
 
 	if len(reading.SensorHealth) > 0 {
@@ -264,12 +301,22 @@ func (c *Collector) handleTick(ctx context.Context) {
 		return
 	}
 
+	readJobIDs := c.window.ReadCUPSJobIDs()
 	event, watermark := c.window.Freeze(c.now().UTC(), cfg, c.identity, c.hardware)
 	if c.outbox != nil {
-		if err := c.outbox.Append(event, watermark); err != nil {
+		nextState, useCUPSState := c.buildNextCUPSState(readJobIDs, watermark)
+		var err error
+		if store, ok := c.outbox.(cupsStateStore); ok && useCUPSState {
+			err = store.AppendWithCUPSState(event, nextState)
+		} else {
+			err = c.outbox.Append(event, watermark)
+		}
+		if err != nil {
 			c.logger.Error("failed to append frozen telemetry event to outbox", "error", err)
 		} else {
-			if watermark != "" {
+			if useCUPSState {
+				c.applyCUPSState(nextState)
+			} else if watermark != "" {
 				c.lastCUPSJobID = watermark
 			}
 			c.logger.Info("sampling window frozen and persisted to outbox",
@@ -287,6 +334,187 @@ func (c *Collector) handleTick(ctx context.Context) {
 	}
 
 	c.window = c.newWindow()
+}
+
+func (c *Collector) loadCUPSState() {
+	if c.outbox == nil {
+		return
+	}
+	if store, ok := c.outbox.(cupsStateStore); ok {
+		st, err := store.CUPSState()
+		if err != nil {
+			c.logger.Warn("could not read initial CUPS state from outbox", "error", err)
+			return
+		}
+		c.lastCUPSJobID = st.LastJobID
+		c.cupsBaselineSet = st.BaselineSeeded
+		c.cupsAckedJobIDs = make(map[string]struct{}, len(st.AckedJobIDs))
+		for _, id := range st.AckedJobIDs {
+			c.cupsAckedJobIDs[id] = struct{}{}
+		}
+		// Preserve legacy numeric filter only if upgrading from a DB with cups_last_job_id
+		// and no cups_acked_job_ids yet.
+		if st.BaselineSeeded && len(st.AckedJobIDs) == 0 && st.LastJobID != "" {
+			c.legacyWatermark = st.LastJobID
+		}
+		return
+	}
+	if watermark, err := c.outbox.LastCUPSJobID(); err != nil {
+		c.logger.Warn("could not read initial CUPS watermark from outbox", "error", err)
+	} else {
+		c.lastCUPSJobID = watermark
+		if watermark != "" {
+			c.cupsBaselineSet = true
+		}
+	}
+}
+
+func (c *Collector) seedCUPSBaseline(ctx context.Context) {
+	seeder, ok := c.sensors.(printBaselineSeeder)
+	if !ok {
+		c.cupsBaselineSet = true
+		return
+	}
+	seedCtx, cancel := context.WithTimeout(ctx, c.sampleTimeout)
+	ids, health := seeder.PrintBaseline(seedCtx)
+	cancel()
+	c.sensorHealth["PRINT_CUPS"] = health
+	if health.Status != domain.SensorStatusOK {
+		return
+	}
+	maxID := maxJobID(ids, c.lastCUPSJobID)
+	nextState := outbox.CUPSState{
+		BaselineSeeded: true,
+		AckedJobIDs:    sortJobIDs(ids),
+		LastJobID:      maxID,
+	}
+	if store, ok := c.outbox.(cupsStateStore); ok {
+		if err := store.SaveCUPSState(nextState); err != nil {
+			c.logger.Warn("failed to persist initial CUPS baseline", "error", err)
+			return
+		}
+	}
+	c.applyCUPSState(nextState)
+	c.logger.Info("seeded initial CUPS watermark baseline",
+		"lastJobId", maxID,
+		"seededJobCount", len(nextState.AckedJobIDs),
+	)
+}
+
+func (c *Collector) buildNextCUPSState(readJobIDs []string, windowMax string) (outbox.CUPSState, bool) {
+	if _, ok := c.outbox.(cupsStateStore); !ok || !c.cupsBaselineSet {
+		return outbox.CUPSState{}, false
+	}
+	if len(readJobIDs) == 0 && !c.cupsSawPresent {
+		return outbox.CUPSState{}, false
+	}
+
+	nextAcked := make(map[string]struct{}, len(c.cupsAckedJobIDs)+len(readJobIDs))
+	if c.cupsSawPresent {
+		// Prune previously acked IDs that CUPS no longer retains in which-jobs=completed.
+		presentSet := make(map[string]struct{}, len(c.cupsPresentJobIDs))
+		for _, id := range c.cupsPresentJobIDs {
+			presentSet[id] = struct{}{}
+		}
+		for id := range c.cupsAckedJobIDs {
+			if _, stillPresent := presentSet[id]; stillPresent {
+				nextAcked[id] = struct{}{}
+			}
+		}
+		// Seamless migration from legacy scalar cups_last_job_id: preserve already-passed IDs
+		// present in CUPS before clearing legacyWatermark.
+		if c.legacyWatermark != "" {
+			if wmNum, err := strconv.ParseInt(c.legacyWatermark, 10, 64); err == nil {
+				for _, id := range c.cupsPresentJobIDs {
+					if n, nErr := strconv.ParseInt(id, 10, 64); nErr == nil && n <= wmNum {
+						nextAcked[id] = struct{}{}
+					}
+				}
+			}
+		}
+	} else {
+		maps.Copy(nextAcked, c.cupsAckedJobIDs)
+	}
+	for _, id := range readJobIDs {
+		nextAcked[id] = struct{}{}
+	}
+
+	maxID := maxJobID([]string{windowMax}, c.lastCUPSJobID)
+	return outbox.CUPSState{
+		BaselineSeeded: true,
+		AckedJobIDs:    sortJobIDs(keysOf(nextAcked)),
+		LastJobID:      maxID,
+	}, true
+}
+
+func (c *Collector) applyCUPSState(st outbox.CUPSState) {
+	c.cupsBaselineSet = st.BaselineSeeded
+	c.lastCUPSJobID = st.LastJobID
+	c.cupsAckedJobIDs = make(map[string]struct{}, len(st.AckedJobIDs))
+	for _, id := range st.AckedJobIDs {
+		c.cupsAckedJobIDs[id] = struct{}{}
+	}
+	if len(st.AckedJobIDs) > 0 {
+		c.legacyWatermark = ""
+	}
+}
+
+func keysOf(m map[string]struct{}) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
+
+func sortJobIDs(ids []string) []string {
+	if len(ids) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(ids))
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		ni, erri := strconv.ParseInt(out[i], 10, 64)
+		nj, errj := strconv.ParseInt(out[j], 10, 64)
+		if erri == nil && errj == nil {
+			return ni < nj
+		}
+		return out[i] < out[j]
+	})
+	return out
+}
+
+func maxJobID(ids []string, current string) string {
+	best := current
+	bestNum, hasBest := strconv.ParseInt(current, 10, 64)
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		n, err := strconv.ParseInt(id, 10, 64)
+		if err != nil {
+			if best == "" {
+				best = id
+			}
+			continue
+		}
+		if hasBest != nil || n > bestNum {
+			best = id
+			bestNum = n
+			hasBest = nil
+		}
+	}
+	return best
 }
 
 func (c *Collector) buildStatus() domain.AgentStatus {
